@@ -105,6 +105,15 @@
   .filter-note{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
     background:var(--accent-soft);border:1px solid #bfe0cc;color:var(--accent);
     border-radius:11px;padding:8px 12px;font-size:13.5px;font-weight:600;margin-bottom:12px}
+  .dash-period{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;background:#fff;
+    border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:14px 16px;margin-bottom:14px}
+  .dash-period .seg{display:flex;background:#eef4f0;border:1px solid #d3e8da;border-radius:11px;padding:3px}
+  .dash-period .seg button{border:0;background:transparent;font:inherit;font-weight:700;font-size:14.5px;
+    color:var(--muted);padding:8px 18px;border-radius:8px;cursor:pointer}
+  .dash-period .seg button.active{background:var(--accent);color:#fff}
+  .dash-period label.f{margin-bottom:0;min-width:170px}
+  .dash-period label.f select{padding:9px 10px;font-size:14.5px}
+  .dash-period .spacer{flex:1}
   .preview{white-space:pre-wrap;background:#e9f6ec;border:1px solid #c6e4cf;border-radius:14px;
     padding:16px;font-size:15px;line-height:1.55;font-family:inherit}
   .login-wrap{max-width:420px;margin:8vh auto;padding:0 14px}
@@ -228,6 +237,32 @@ function monthRecap(month, data){
            monthExpenses, expensesTotal, balanceEnd, latecomers, excConcerned };
 }
 
+/* Récap d'une période de mois (from <= to, format AAAA-MM), pour le tableau de bord.
+   L'attendu ne compte que les mois à partir du mois de départ de la gestion.
+   Reçu/dépenses = datés dans la période ; solde et retard arrêtés à la fin du mois "to". */
+function periodRecap(from, to, data){
+  const { settings, apartments, payments, expenses } = data;
+  const fee = Number(settings.monthly_fee)||0;
+  const effFrom = monthIndex(from) < monthIndex(settings.start_month) ? settings.start_month : from;
+  const nbMonths = Math.max(0, monthIndex(to)-monthIndex(effFrom)+1);
+  const expected = nbMonths*apartments.length*fee;
+  const inPeriod = payments.filter(p=>{ const m=monthOfDate(p.date); return m>=from && m<=to; });
+  const receivedMonthly = inPeriod.filter(p=>p.kind==="monthly").reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const receivedExceptional = inPeriod.filter(p=>p.kind==="exceptional").reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const periodExpenses = expenses.filter(e=>{ const m=monthOfDate(e.date); return m>=from && m<=to; })
+    .slice().sort((a,b)=>String(a.date)<String(b.date)?-1:1);
+  const expensesTotal = periodExpenses.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  const balanceEnd = cashBalance(settings, payments, expenses, endOfMonth(to));
+  const latecomers = apartments.map(a=>{
+      const st = apartmentMonthlyStatus(a.id, payments, settings, to);
+      return { apartment:a, arrears:st.arrears, firstUnpaidMonth:st.firstUnpaidMonth };
+    }).filter(x=>x.arrears>0).sort((x,y)=>y.arrears-x.arrears);
+  const lateTotal = latecomers.reduce((s,x)=>s+x.arrears,0);
+  return { from, to, nbMonths, expected, receivedMonthly, receivedExceptional,
+           receivedTotal: receivedMonthly+receivedExceptional,
+           periodExpenses, expensesTotal, balanceEnd, latecomers, lateTotal };
+}
+
 /* Numéro marocain -> format international wa.me (2126XXXXXXXX) */
 function normalizePhoneMA(phone){
   let d = String(phone||"").replace(/[^\d+]/g,"");
@@ -346,6 +381,7 @@ let state = {
   apartments: [], payments: [], exceptionals: [], expenses: [], announcements: [],
   photoUrls: {},            // expense_id -> url signée (Supabase)
   etatMonth: null,          // mois choisi pour l'état WhatsApp
+  dash: { mode:"month", month:null, from:null, to:null }, // sélection mois/période du tableau de bord
   editingApt: null, editingPayment: null, editingExpense: null, editingExc: null,
   detailApt: null,          // apartment_id dont on montre la fiche historique
   payPrefillApt: null,      // appartement pré-sélectionné dans le formulaire de paiement
@@ -486,9 +522,11 @@ function render(){
   if(!DEMO_MODE && state.passwordSetup){ app.innerHTML=passwordSetupHTML(); bindPasswordSetup(); return; }
   if(!DEMO_MODE && !state.user){ app.innerHTML=loginHTML(); bindLogin(); return; }
   const cm=currentMonth();
-  const rec=monthRecap(cm,data());
-  const lateTotal=rec.latecomers.reduce((s,x)=>s+x.arrears,0);
-  const solde=cashBalance(state.settings,state.payments,state.expenses);
+  const sel=dashSelection(cm);
+  const rec=periodRecap(sel.from,sel.to,data());
+  const lateTotal=rec.lateTotal;
+  const solde=rec.balanceEnd;
+  const isCurrent = sel.mode==="month" && sel.from===cm;
   app.innerHTML=`
   <header>
     <div class="brand"><div class="brand-mark">🏢</div>
@@ -504,18 +542,19 @@ function render(){
         <button class="btn small secondary" onclick="resetDemo(true)">↺ Réinitialiser les exemples</button>
         <button class="btn small secondary" onclick="resetDemo(false)">Vider (9 appartements vierges)</button>
       </span></div>`:""}
+    ${state.view==="dashboard"?dashPeriodHTML(cm,sel):""}
     <section class="kpis">
-      <div class="kpi hero"><div class="label">💰 Solde de caisse</div><div class="value">${fmtDH(solde)}</div>
-        <div class="sub">départ ${fmtDH(state.settings.opening_balance)} + paiements − dépenses</div></div>
-      <div class="kpi"><div class="label">📥 Reçu en ${monthLabel(cm)}</div><div class="value">${fmtDH(rec.receivedTotal)}</div>
+      <div class="kpi hero"><div class="label">💰 Solde de caisse${isCurrent?"":" fin "+monthLabel(sel.to)}</div><div class="value">${fmtDH(solde)}</div>
+        <div class="sub">${isCurrent?("départ "+fmtDH(state.settings.opening_balance)+" + paiements − dépenses"):("à la fin de "+monthLabel(sel.to))}</div></div>
+      <div class="kpi"><div class="label">📥 Reçu ${sel.label}</div><div class="value">${fmtDH(rec.receivedTotal)}</div>
         <div class="sub">attendu : ${fmtDH(rec.expected)}${rec.receivedExceptional?" · dont exceptionnel "+fmtDH(rec.receivedExceptional):""}</div></div>
-      <div class="kpi"><div class="label">🧾 Dépenses en ${monthLabel(cm)}</div><div class="value">${fmtDH(rec.expensesTotal)}</div>
-        <div class="sub">${rec.monthExpenses.length} dépense(s) ce mois</div></div>
-      <div class="kpi ${lateTotal>0?"alert":""}"><div class="label">⏳ Retard total</div><div class="value">${fmtDH(lateTotal)}</div>
-        <div class="sub">${rec.latecomers.length} appartement(s) en retard</div></div>
+      <div class="kpi"><div class="label">🧾 Dépenses ${sel.label}</div><div class="value">${fmtDH(rec.expensesTotal)}</div>
+        <div class="sub">${rec.periodExpenses.length} dépense(s) ${sel.mode==="month"?"ce mois":"sur la période"}</div></div>
+      <div class="kpi ${lateTotal>0?"alert":""}"><div class="label">⏳ Retard ${isCurrent?"total":"à fin "+monthLabel(sel.to)}</div><div class="value">${fmtDH(lateTotal)}</div>
+        <div class="sub">${rec.latecomers.length} appartement(s) en retard${isCurrent?"":" à fin "+monthLabel(sel.to)}</div></div>
     </section>
     <nav class="tabs">${VIEWS.map(([v,l])=>`<button class="${state.view===v?"active":""}" onclick="go('${v}')">${l}</button>`).join("")}</nav>
-    <div id="view">${viewHTML(cm)}</div>
+    <div id="view">${viewHTML(cm,sel,rec)}</div>
   </main>`;
   bindView();
 }
@@ -527,7 +566,7 @@ function closeApartment(){ state.detailApt=null;
   Object.keys(state.filters.aptHist).forEach(k=>state.filters.aptHist[k]=""); render(); window.scrollTo(0,0); }
 function editApartment(id){ state.detailApt=null; state.editingApt=id; render(); }
 function payForApartment(id){ state.payPrefillApt=id; state.editingPayment=null; state.lastReceipt=null; go("payments"); }
-function viewHTML(cm){
+function viewHTML(cm,sel,rec){
   switch(state.view){
     case "apartments": return apartmentsHTML(cm);
     case "payments": return paymentsHTML();
@@ -536,7 +575,7 @@ function viewHTML(cm){
     case "etat": return etatHTML(cm);
     case "ikhbarat": return ikhbaratHTML();
     case "settings": return settingsHTML();
-    default: return dashboardHTML(cm);
+    default: return dashboardHTML(cm,sel,rec);
   }
 }
 function statusBadge(st,cm){
@@ -655,14 +694,78 @@ function paymentFiltersHTML(scope,rows,f,withApartment){
   </div>`;
 }
 
-function dashboardHTML(cm){
-  const rec=monthRecap(cm,data());
-  const recent=state.payments.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1).slice(0,6);
-  const pct=rec.expected>0?Math.min(100,Math.round(rec.receivedMonthly/rec.expected*100)):0;
+/* --- Sélection mois / période du tableau de bord (affichage seulement) --- */
+function dashMonths(cm){
+  const start=state.settings.start_month;
+  const end=monthIndex(cm)>=monthIndex(start)?cm:start;
+  const out=[];
+  for(let i=monthIndex(start);i<=monthIndex(end);i++) out.push(monthFromIndex(i));
+  return out;
+}
+function dashSelection(cm){
+  const d=state.dash, start=state.settings.start_month;
+  const valid=m=>/^\d{4}-\d{2}$/.test(m||"");
+  if(!valid(d.month)) d.month=cm;
+  if(!valid(d.from)) d.from=start;
+  if(!valid(d.to)) d.to=cm;
+  if(d.from>d.to) d.to=d.from;
+  if(d.mode==="period"){
+    return { mode:"period", from:d.from, to:d.to,
+      label: d.from===d.to ? ("en "+monthLabel(d.from))
+                           : ("de "+monthLabel(d.from)+" à "+monthLabel(d.to)),
+      title: d.from===d.to ? monthLabel(d.from)
+                           : (monthLabel(d.from)+" → "+monthLabel(d.to)) };
+  }
+  return { mode:"month", from:d.month, to:d.month,
+    label:"en "+monthLabel(d.month), title:monthLabel(d.month) };
+}
+function setDashMode(mode){ state.dash.mode=mode; render(); }
+function setDashMonth(v){ state.dash.month=v; render(); }
+function setDashFrom(v){
+  state.dash.from=v;
+  if(state.dash.from>state.dash.to){ state.dash.to=v; toast("Période corrigée : la fin a été alignée sur le début"); }
+  render();
+}
+function setDashTo(v){
+  state.dash.to=v;
+  if(state.dash.from>state.dash.to){ state.dash.from=v; toast("Période corrigée : le début a été aligné sur la fin"); }
+  render();
+}
+function resetDash(){
+  state.dash={ mode:"month", month:currentMonth(), from:state.settings.start_month, to:currentMonth() };
+  render();
+}
+function dashPeriodHTML(cm,sel){
+  const months=dashMonths(cm);
+  const opts=selVal=>months.map(m=>
+    `<option value="${m}" ${m===selVal?"selected":""}>${cap(monthLabel(m))}</option>`).join("");
+  return `<div class="dash-period">
+    <div class="seg" role="group" aria-label="Choix du mois ou de la période">
+      <button class="${sel.mode==="month"?"active":""}" onclick="setDashMode('month')">Mois</button>
+      <button class="${sel.mode==="period"?"active":""}" onclick="setDashMode('period')">Période</button>
+    </div>
+    ${sel.mode==="month"
+      ? `<label class="f"><span>Mois</span>
+           <select onchange="setDashMonth(this.value)">${opts(sel.from)}</select></label>`
+      : `<label class="f"><span>De</span>
+           <select onchange="setDashFrom(this.value)">${opts(sel.from)}</select></label>
+         <label class="f"><span>À</span>
+           <select onchange="setDashTo(this.value)">${opts(sel.to)}</select></label>`}
+    <span class="spacer"></span>
+    <button class="btn small secondary" onclick="resetDash()">↺ Mois en cours</button>
+  </div>`;
+}
+
+function dashboardHTML(cm,sel,rec){
+  const recent=state.payments
+    .filter(p=>{ const m=monthOfDate(p.date); return m>=sel.from && m<=sel.to; })
+    .slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1).slice(0,6);
+  const pct=rec.expected>0?Math.round(rec.receivedMonthly/rec.expected*100):0;
+  const isCurrent = sel.mode==="month" && sel.from===cm;
   return `
-  <div class="card"><h2>📅 ${monthLabel(cm)}</h2>
-    <p class="hint">Cotisations du mois reçues : <b>${fmtDH(rec.receivedMonthly)}</b> sur ${fmtDH(rec.expected)} attendus (${pct}%).</p>
-    <div class="progress"><div style="width:${pct}%"></div></div>
+  <div class="card"><h2>📅 ${cap(sel.title)}</h2>
+    <p class="hint">Cotisations reçues ${sel.label} : <b>${fmtDH(rec.receivedMonthly)}</b> sur ${fmtDH(rec.expected)} attendus (${pct}%).</p>
+    <div class="progress"><div style="width:${Math.min(100,pct)}%"></div></div>
     <div class="row-actions" style="margin-top:16px">
       <button class="btn" onclick="go('payments')">➕ Enregistrer un paiement</button>
       <button class="btn secondary" onclick="go('expenses')">➕ Ajouter une dépense</button>
@@ -670,17 +773,17 @@ function dashboardHTML(cm){
     </div>
   </div>
   <div class="grid2">
-    <div class="card"><h2>⏳ Retardataires</h2>
+    <div class="card"><h2>⏳ Retardataires${isCurrent?"":" à fin "+monthLabel(sel.to)}</h2>
       ${rec.latecomers.length===0?'<div class="empty">✅ Aucun retard, tout le monde est à jour.</div>':
       `<table><tr><th>Appartement</th><th class="num">Retard</th><th></th></tr>
        ${rec.latecomers.map(x=>`<tr><td><b>n°${esc(x.apartment.number)}</b> — ${esc(x.apartment.name)}<br>
           <span style="color:var(--muted);font-size:13px">depuis ${monthLabel(x.firstUnpaidMonth)}</span></td>
           <td class="num"><b>${fmtDH(x.arrears)}</b></td>
-          <td class="num">${waButtons(x.apartment.phone,buildReminderMessage(data(),x.apartment,cm),true)}</td></tr>`).join("")}
+          <td class="num">${waButtons(x.apartment.phone,buildReminderMessage(data(),x.apartment,sel.to),true)}</td></tr>`).join("")}
        </table>`}
     </div>
-    <div class="card"><h2>💵 Derniers paiements</h2>
-      ${recent.length===0?'<div class="empty">Aucun paiement enregistré.</div>':
+    <div class="card"><h2>💵 Paiements ${sel.label}</h2>
+      ${recent.length===0?'<div class="empty">Aucun paiement sur cette période.</div>':
       `<table><tr><th>Date</th><th>Appartement</th><th class="num">Montant</th></tr>
        ${recent.map(p=>{const a=aptById(p.apartment_id)||{};return `<tr><td>${fmtDate(p.date)}</td>
           <td>n°${esc(a.number||"?")} — ${esc(a.name||"")}${p.kind==="exceptional"?' <span class="badge part">exceptionnel</span>':""}</td>
