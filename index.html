@@ -98,6 +98,13 @@
   .stat .sub{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.45}
   .hist-total{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
     border-top:2px solid var(--line);padding-top:12px;margin-top:4px;font-size:15.5px}
+  .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;
+    background:#f4faf6;border:1px solid #d3e8da;border-radius:13px;padding:12px;margin-bottom:12px}
+  .filters label.f{margin-bottom:0}
+  .filters input,.filters select{padding:9px 10px;font-size:14px}
+  .filter-note{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
+    background:var(--accent-soft);border:1px solid #bfe0cc;color:var(--accent);
+    border-radius:11px;padding:8px 12px;font-size:13.5px;font-weight:600;margin-bottom:12px}
   .preview{white-space:pre-wrap;background:#e9f6ec;border:1px solid #c6e4cf;border-radius:14px;
     padding:16px;font-size:15px;line-height:1.55;font-family:inherit}
   .login-wrap{max-width:420px;margin:8vh auto;padding:0 14px}
@@ -343,7 +350,12 @@ let state = {
   detailApt: null,          // apartment_id dont on montre la fiche historique
   payPrefillApt: null,      // appartement pré-sélectionné dans le formulaire de paiement
   lastReceipt: null,        // payment_id dont on montre le reçu
-  annPreview: null
+  annPreview: null,
+  filters: {                // filtres d'affichage des historiques (ne modifient jamais les données)
+    aptHist:  { type:"", method:"", month:"", q:"" },
+    payments: { apt:"", type:"", method:"", month:"", q:"" },
+    expenses: { category:"", month:"", q:"" }
+  }
 };
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() :
   "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==="x"?r:(r&0x3|0x8)).toString(16);})); }
@@ -509,8 +521,10 @@ function render(){
 }
 function go(v){ state.view=v; state.detailApt=null;
   state.editingApt=state.editingPayment=state.editingExpense=state.editingExc=null; render(); window.scrollTo(0,0); }
-function openApartment(id){ state.view="apartments"; state.detailApt=id; state.editingApt=null; render(); window.scrollTo(0,0); }
-function closeApartment(){ state.detailApt=null; render(); window.scrollTo(0,0); }
+function openApartment(id){ state.view="apartments"; state.detailApt=id; state.editingApt=null;
+  Object.keys(state.filters.aptHist).forEach(k=>state.filters.aptHist[k]=""); render(); window.scrollTo(0,0); }
+function closeApartment(){ state.detailApt=null;
+  Object.keys(state.filters.aptHist).forEach(k=>state.filters.aptHist[k]=""); render(); window.scrollTo(0,0); }
 function editApartment(id){ state.detailApt=null; state.editingApt=id; render(); }
 function payForApartment(id){ state.payPrefillApt=id; state.editingPayment=null; state.lastReceipt=null; go("payments"); }
 function viewHTML(cm){
@@ -555,6 +569,90 @@ async function shareText(txt){
   if(navigator.share){ try{ await navigator.share({text:txt}); return; }catch(e){ if(e.name==="AbortError") return; } }
   try{ await navigator.clipboard.writeText(txt); toast("✅ Copié — collez-le dans le groupe WhatsApp"); }
   catch(e){ toast("Copie impossible sur ce navigateur"); }
+}
+
+/* --- Filtres des historiques (affichage seulement, données jamais modifiées) --- */
+function normSearch(s){
+  return String(s??"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+}
+function filtersActive(f){ return Object.values(f).some(v=>String(v||"").trim()!==""); }
+function setFilter(scope,key,value){
+  state.filters[scope][key]=value; render();
+  if(key==="q"){ // le re-rendu perd le focus : on le remet dans la recherche, curseur à la fin
+    const el=document.getElementById("filter-"+scope+"-q");
+    if(el){ el.focus(); try{ el.setSelectionRange(el.value.length,el.value.length); }catch(e){} }
+  }
+}
+function resetFilters(scope){
+  Object.keys(state.filters[scope]).forEach(k=>state.filters[scope][k]="");
+  render();
+}
+function monthsPresent(rows){
+  return [...new Set(rows.map(r=>String(r.date||"").slice(0,7)).filter(m=>/^\d{4}-\d{2}$/.test(m)))]
+    .sort().reverse();
+}
+function cap(s){ return s ? s.charAt(0).toUpperCase()+s.slice(1) : s; }
+function filterSelect(scope,key,label,options,sel){
+  return `<label class="f"><span>${label}</span>
+    <select onchange="setFilter('${scope}','${key}',this.value)">
+      ${options.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(sel)?"selected":""}>${esc(l)}</option>`).join("")}
+    </select></label>`;
+}
+function filterSearch(scope,value,placeholder){
+  return `<label class="f"><span>Recherche</span>
+    <input id="filter-${scope}-q" type="search" value="${esc(value)}" placeholder="${esc(placeholder)}"
+      oninput="setFilter('${scope}','q',this.value)"></label>`;
+}
+function filterNoteHTML(scope,shown,total,unit){
+  if(!filtersActive(state.filters[scope])) return "";
+  return `<div class="filter-note"><span>🔎 Filtres actifs — ${shown} ${unit} affiché(s) sur ${total}</span>
+    <button class="btn small secondary" onclick="resetFilters('${scope}')">↺ Réinitialiser les filtres</button></div>`;
+}
+function paymentMatches(p,f){
+  if(f.apt && p.apartment_id!==f.apt) return false;
+  if(f.type && p.kind!==f.type) return false;
+  if(f.method && p.method!==f.method) return false;
+  if(f.month && String(p.date||"").slice(0,7)!==f.month) return false;
+  const q=normSearch((f.q||"").trim());
+  if(q){
+    const ex=p.kind==="exceptional"?state.exceptionals.find(e=>e.id===p.exceptional_id):null;
+    const a=aptById(p.apartment_id)||{};
+    const hay=normSearch([
+      p.kind==="exceptional"?"exceptionnel":"cotisation mensuelle mensuel",
+      ex?ex.title:"", p.note||"", METHOD_LABELS[p.method]||p.method||"",
+      p.amount, fmtDH(p.amount), Number(p.amount).toFixed(2).replace(".",","),
+      fmtDate(p.date), a.number||"", a.name||""
+    ].join(" "));
+    if(!hay.includes(q)) return false;
+  }
+  return true;
+}
+function expenseMatches(e,f){
+  if(f.category){
+    const cat=(e.category||"").trim();
+    if(f.category==="__sans__" ? cat!=="" : cat!==f.category) return false;
+  }
+  if(f.month && String(e.date||"").slice(0,7)!==f.month) return false;
+  const q=normSearch((f.q||"").trim());
+  if(q){
+    const hay=normSearch([e.label||"",e.category||"",e.note||"",
+      e.amount,fmtDH(e.amount),Number(e.amount).toFixed(2).replace(".",","),fmtDate(e.date)].join(" "));
+    if(!hay.includes(q)) return false;
+  }
+  return true;
+}
+function paymentFiltersHTML(scope,rows,f,withApartment){
+  return `<div class="filters">
+    ${withApartment?filterSelect(scope,"apt","Appartement",
+      [["","Tous les appartements"],...sortedApts().map(a=>[a.id,"n°"+a.number+" — "+a.name])],f.apt):""}
+    ${filterSelect(scope,"type","Type",
+      [["","Tous les types"],["monthly","Cotisation mensuelle"],["exceptional","Exceptionnel"]],f.type)}
+    ${filterSelect(scope,"method","Mode de paiement",
+      [["","Tous les modes"],...Object.entries(METHOD_LABELS).map(([v,l])=>[v,cap(l)])],f.method)}
+    ${filterSelect(scope,"month","Période",
+      [["","Toutes les périodes"],...monthsPresent(rows).map(m=>[m,monthLabel(m)])],f.month)}
+    ${filterSearch(scope,f.q,"Motif, note, montant…")}
+  </div>`;
 }
 
 function dashboardHTML(cm){
@@ -645,6 +743,10 @@ function apartmentDetailHTML(a,cm){
     .sort((x,y)=>String(y.date)<String(x.date)?-1:1)
     .map(ex=>({ex,st:exceptionalStatus(ex,a.id,state.payments)}));
   const excRemaining=excRows.reduce((s,x)=>s+x.st.remaining,0);
+  const f=state.filters.aptHist;
+  const shown=list.filter(p=>paymentMatches(p,f));
+  const shownTotal=shown.reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const filtered=filtersActive(f);
   return `
   <div class="row-actions" style="margin-bottom:14px">
     <button class="btn secondary" onclick="closeApartment()">← Retour aux appartements</button>
@@ -683,10 +785,13 @@ function apartmentDetailHTML(a,cm){
       <td class="num">${fmtDH(x.due)}</td><td class="num">${fmtDH(x.paid)}</td><td class="num">${fmtDH(x.remaining)}</td>
       <td>${x.done?'<span class="badge ok">Payé ✅</span>':(x.paid>0?'<span class="badge part">Partiel</span>':'<span class="badge late">Non payé</span>')}</td></tr>`).join("")}
     </table></div></div>`:""}
-  <div class="card"><h2>Historique des paiements (${list.length})</h2>
+  <div class="card"><h2>Historique des paiements (${shown.length})</h2>
     ${list.length===0?'<div class="empty">Aucun paiement enregistré pour cet appartement.</div>':
+    `${paymentFiltersHTML("aptHist",list,f,false)}
+    ${filterNoteHTML("aptHist",shown.length,list.length,"paiement(s)")}
+    ${shown.length===0?'<div class="empty">Aucun paiement ne correspond à ces filtres.</div>':
     `<div style="overflow-x:auto"><table><tr><th>Date</th><th>Type</th><th class="hide-m">Mode</th><th class="num">Montant</th></tr>
-    ${list.map(p=>{
+    ${shown.map(p=>{
       const ex=p.kind==="exceptional"?state.exceptionals.find(e=>e.id===p.exceptional_id):null;
       return `<tr><td>${fmtDate(p.date)}</td>
       <td>${p.kind==="exceptional"
@@ -696,7 +801,7 @@ function apartmentDetailHTML(a,cm){
       <td class="hide-m">${METHOD_LABELS[p.method]||esc(p.method||"")}</td>
       <td class="num"><b>${fmtDH(p.amount)}</b></td></tr>`;}).join("")}
     </table></div>
-    <div class="hist-total"><span>Total (${list.length} paiement${list.length>1?"s":""})</span><b>${fmtDH(total)}</b></div>`}
+    <div class="hist-total"><span>${filtered?"Total filtré":"Total"} (${shown.length} paiement${shown.length>1?"s":""})</span><b>${fmtDH(shownTotal)}</b></div>`}`}
   </div>`;
 }
 function aptOptions(sel){
@@ -709,6 +814,10 @@ function paymentsHTML(){
   const ed=state.payments.find(p=>p.id===state.editingPayment);
   const list=state.payments.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:(b.date===a.date?0:1));
   const receipt=state.payments.find(p=>p.id===state.lastReceipt);
+  const f=state.filters.payments;
+  const shown=list.filter(p=>paymentMatches(p,f));
+  const shownTotal=shown.reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const filtered=filtersActive(f);
   return `
   ${receipt?`<div class="card"><h2>🧾 Reçu prêt à envoyer</h2>
     <div class="preview">${esc(buildReceiptMessage(data(),receipt))}</div>
@@ -729,10 +838,13 @@ function paymentsHTML(){
     <div class="row-actions"><button class="btn">${ed?"💾 Enregistrer":"➕ Ajouter le paiement"}</button>
     ${ed?'<button type="button" class="btn secondary" onclick="state.editingPayment=null;render()">Annuler</button>':""}</div></form>
   </div>
-  <div class="card"><h2>Historique des paiements (${list.length})</h2>
+  <div class="card"><h2>Historique des paiements (${shown.length})</h2>
     ${list.length===0?'<div class="empty">Aucun paiement.</div>':
+    `${paymentFiltersHTML("payments",list,f,true)}
+    ${filterNoteHTML("payments",shown.length,list.length,"paiement(s)")}
+    ${shown.length===0?'<div class="empty">Aucun paiement ne correspond à ces filtres.</div>':
     `<div style="overflow-x:auto"><table><tr><th>Date</th><th>Appartement</th><th>Type</th><th class="hide-m">Mode</th><th class="num">Montant</th><th></th></tr>
-    ${list.map(p=>{const a=aptById(p.apartment_id)||{};
+    ${shown.map(p=>{const a=aptById(p.apartment_id)||{};
       const ex=p.kind==="exceptional"?state.exceptionals.find(e=>e.id===p.exceptional_id):null;
       return `<tr><td>${fmtDate(p.date)}</td><td>n°${esc(a.number||"?")} — ${esc(a.name||"")}</td>
       <td>${p.kind==="exceptional"?`<span class="badge part">exceptionnel</span> ${esc(ex?ex.title:"")}`:'<span class="badge grey">mensuel</span>'}
@@ -742,7 +854,8 @@ function paymentsHTML(){
         <button class="btn small wa" onclick="state.lastReceipt='${p.id}';render();window.scrollTo(0,0)">🧾 Reçu</button>
         <button class="btn small secondary" onclick="state.editingPayment='${p.id}';render()">✏️</button>
         <button class="btn small danger" onclick="deleteRow('payments','${p.id}','ce paiement')">🗑️</button>
-      </span></td></tr>`;}).join("")}</table></div>`}
+      </span></td></tr>`;}).join("")}</table></div>
+    <div class="hist-total"><span>${filtered?"Total filtré":"Total"} (${shown.length} paiement${shown.length>1?"s":""})</span><b>${fmtDH(shownTotal)}</b></div>`}`}
   </div>`;
 }
 
@@ -795,6 +908,12 @@ function expensesHTML(){
   const ed=state.expenses.find(e=>e.id===state.editingExpense);
   const list=state.expenses.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1);
   const total=list.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  const f=state.filters.expenses;
+  const shown=list.filter(e=>expenseMatches(e,f));
+  const shownTotal=shown.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  const filtered=filtersActive(f);
+  const cats=[...new Set(list.map(e=>(e.category||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"fr"));
+  const hasNoCat=list.some(e=>!(e.category||"").trim());
   return `
   <div class="card"><h2>${ed?"✏️ Modifier la dépense":"🧾 Ajouter une dépense"}</h2>
     <p class="hint">Les dépenses déjà faites peuvent être saisies avec leur vraie date (même passée).
@@ -811,10 +930,19 @@ function expensesHTML(){
     <div class="row-actions"><button class="btn">${ed?"💾 Enregistrer":"➕ Ajouter la dépense"}</button>
     ${ed?'<button type="button" class="btn secondary" onclick="state.editingExpense=null;render()">Annuler</button>':""}</div></form>
   </div>
-  <div class="card"><h2>Historique des dépenses — total ${fmtDH(total)}</h2>
+  <div class="card"><h2>Historique des dépenses (${shown.length}) — ${filtered?"total filtré":"total"} ${fmtDH(shownTotal)}</h2>
     ${list.length===0?'<div class="empty">Aucune dépense.</div>':
+    `<div class="filters">
+      ${filterSelect("expenses","category","Catégorie",
+        [["","Toutes les catégories"],...cats.map(c=>[c,c]),...(hasNoCat?[["__sans__","Sans catégorie"]]:[])],f.category)}
+      ${filterSelect("expenses","month","Période",
+        [["","Toutes les périodes"],...monthsPresent(list).map(m=>[m,monthLabel(m)])],f.month)}
+      ${filterSearch("expenses",f.q,"Libellé, catégorie, note…")}
+    </div>
+    ${filterNoteHTML("expenses",shown.length,list.length,"dépense(s)")}
+    ${shown.length===0?'<div class="empty">Aucune dépense ne correspond à ces filtres.</div>':
     `<div style="overflow-x:auto"><table><tr><th>Date</th><th>Libellé</th><th class="hide-m">Catégorie</th><th>Facture</th><th class="num">Montant</th><th></th></tr>
-    ${list.map(e=>{const url=DEMO_MODE?e.photo_data:state.photoUrls[e.id];
+    ${shown.map(e=>{const url=DEMO_MODE?e.photo_data:state.photoUrls[e.id];
       return `<tr><td>${fmtDate(e.date)}</td><td>${esc(e.label)}${e.note?`<br><span style="color:var(--muted);font-size:12.5px">${esc(e.note)}</span>`:""}</td>
       <td class="hide-m">${esc(e.category||"—")}</td>
       <td>${url?`<a href="${url}" target="_blank" rel="noopener"><img class="thumb" src="${url}" alt="Facture"></a>`:"—"}</td>
@@ -822,7 +950,8 @@ function expensesHTML(){
       <td class="num"><span class="row-actions" style="justify-content:flex-end;margin:0">
         <button class="btn small secondary" onclick="state.editingExpense='${e.id}';render()">✏️</button>
         <button class="btn small danger" onclick="deleteRow('expenses','${e.id}','cette dépense')">🗑️</button>
-      </span></td></tr>`;}).join("")}</table></div>`}
+      </span></td></tr>`;}).join("")}</table></div>
+    <div class="hist-total"><span>${filtered?"Total filtré":"Total"} (${shown.length} dépense${shown.length>1?"s":""})</span><b>${fmtDH(shownTotal)}</b></div>`}`}
   </div>`;
 }
 
@@ -930,7 +1059,9 @@ function resetDemo(withExamples){
   const d=demoSeed(withExamples);
   Object.assign(state,{settings:d.settings,apartments:d.apartments,payments:d.payments,
     exceptionals:d.exceptionals,expenses:d.expenses,announcements:d.announcements,
-    lastReceipt:null,annPreview:null,etatMonth:null,detailApt:null,payPrefillApt:null});
+    lastReceipt:null,annPreview:null,etatMonth:null,detailApt:null,payPrefillApt:null,
+    filters:{aptHist:{type:"",method:"",month:"",q:""},payments:{apt:"",type:"",method:"",month:"",q:""},
+             expenses:{category:"",month:"",q:""}}});
   saveDemo(); render(); toast(withExamples?"↺ Exemples réinitialisés":"✅ Démo vidée");
 }
 function formData(form){ return Object.fromEntries(new FormData(form).entries()); }
