@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Syndic Immeuble</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#eef2f7; --card:#ffffff; --ink:#16233a; --muted:#5b6b84; --line:#dde5ef;
+    --accent:#14532d; --accent2:#1b7a43; --accent-soft:#e4f2e9;
+    --gold:#b45309; --gold-bg:#fef3e2; --danger:#b42318; --danger-bg:#fdecea;
+    --info:#175cd3; --info-bg:#e3edfd; --ok:#067647; --ok-bg:#e6f4ea;
+    --radius:16px;
+    --shadow:0 1px 2px rgba(18,38,63,.05),0 10px 28px -14px rgba(18,38,63,.25);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+    background:linear-gradient(180deg,#e2ecdf 0,#eef2f7 240px,var(--bg) 100%);
+    color:var(--ink);-webkit-font-smoothing:antialiased}
+  header{position:sticky;top:0;z-index:30;color:#fff;padding:14px 20px;
+    display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;
+    background:linear-gradient(120deg,#0d3b21,#14532d 55%,#1b7a43);
+    box-shadow:0 6px 20px -8px rgba(13,59,33,.55)}
+  .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .brand-mark{width:44px;height:44px;border-radius:13px;flex:0 0 auto;font-size:23px;
+    background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
+    display:flex;align-items:center;justify-content:center}
+  header h1{font-size:20px;margin:0;line-height:1.15}
+  header .subtitle{font-size:12.5px;opacity:.88;margin-top:2px}
+  .who{font-size:12.5px;font-weight:600;background:rgba(255,255,255,.16);
+    border:1px solid rgba(255,255,255,.3);padding:6px 12px;border-radius:999px;display:flex;gap:8px;align-items:center}
+  .who button{background:#fff;color:var(--accent);border:0;border-radius:999px;padding:4px 11px;font-weight:700;cursor:pointer}
+  main{max-width:1180px;margin:0 auto;padding:18px 14px 70px}
+  .demo-banner{background:var(--gold-bg);border:1px solid #f2d5a7;color:#7c4a03;border-radius:14px;
+    padding:11px 16px;font-size:14px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+  .kpi .label{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+  .kpi .value{font-size:27px;font-weight:800;margin-top:5px;line-height:1.1}
+  .kpi .sub{font-size:12.5px;color:var(--muted);margin-top:4px}
+  .kpi.hero{background:linear-gradient(130deg,#0d3b21,#1b7a43);color:#fff;border:0}
+  .kpi.hero .label,.kpi.hero .sub{color:rgba(255,255,255,.85)}
+  .kpi.alert .value{color:var(--danger)}
+  nav.tabs{position:sticky;top:72px;z-index:20;display:flex;gap:6px;overflow-x:auto;padding:7px;
+    margin-bottom:16px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+    border:1px solid var(--line);border-radius:999px;box-shadow:var(--shadow);scrollbar-width:none}
+  nav.tabs::-webkit-scrollbar{display:none}
+  nav.tabs button{border:1px solid transparent;background:transparent;padding:9px 15px;white-space:nowrap;
+    border-radius:999px;cursor:pointer;font-size:14px;font-weight:600;color:var(--muted)}
+  nav.tabs button.active{background:linear-gradient(120deg,#14532d,#1b7a43);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:20px;margin-bottom:16px;box-shadow:var(--shadow)}
+  .card h2{margin:0 0 6px;font-size:18px}
+  .card h3{margin:18px 0 9px;font-size:15px}
+  .hint{color:var(--muted);font-size:13.5px;margin:0 0 14px;line-height:1.45}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  label.f{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:12px}
+  label.f span{display:block;margin-bottom:5px}
+  input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:11px;
+    font:inherit;font-size:15px;background:#fff;color:var(--ink)}
+  textarea{min-height:96px;resize:vertical;line-height:1.5}
+  input:focus,select:focus,textarea:focus{outline:2px solid #9fd3b4;border-color:var(--accent2)}
+  .btn{display:inline-flex;align-items:center;gap:7px;border:0;border-radius:11px;padding:11px 17px;
+    font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;background:linear-gradient(120deg,#14532d,#1b7a43);color:#fff}
+  .btn.secondary{background:#eef2f7;color:var(--ink);border:1px solid var(--line)}
+  .btn.wa{background:#1faa55}
+  .btn.danger{background:var(--danger-bg);color:var(--danger)}
+  .btn.small{padding:7px 12px;font-size:13px;border-radius:9px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .row-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);
+    padding:9px 10px;border-bottom:2px solid var(--line)}
+  td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:0}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  th.num{text-align:right}
+  .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+  .badge.ok{background:var(--ok-bg);color:var(--ok)}
+  .badge.late{background:var(--danger-bg);color:var(--danger)}
+  .badge.adv{background:var(--info-bg);color:var(--info)}
+  .badge.part{background:var(--gold-bg);color:var(--gold)}
+  .badge.grey{background:#eef2f7;color:var(--muted)}
+  .apt-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:12px}
+  .apt{border:1px solid var(--line);border-radius:14px;padding:15px;background:#fbfcfe}
+  .apt .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .apt .name{font-weight:800;font-size:16px}
+  .apt .meta{color:var(--muted);font-size:13px;margin-top:2px}
+  .apt .status{margin-top:10px;font-size:14px;line-height:1.5}
+  .preview{white-space:pre-wrap;background:#e9f6ec;border:1px solid #c6e4cf;border-radius:14px;
+    padding:16px;font-size:15px;line-height:1.55;font-family:inherit}
+  .login-wrap{max-width:420px;margin:8vh auto;padding:0 14px}
+  .link-btn{display:block;margin:14px auto 0;background:none;border:0;padding:4px;
+    font:inherit;font-size:14px;font-weight:700;color:var(--accent2);cursor:pointer;text-decoration:underline}
+  .link-btn:disabled{opacity:.5;cursor:not-allowed}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);z-index:60;
+    background:#16233a;color:#fff;padding:12px 20px;border-radius:12px;font-size:14.5px;font-weight:600;
+    opacity:0;pointer-events:none;transition:all .25s;max-width:92vw;text-align:center;box-shadow:var(--shadow)}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .thumb{max-width:110px;max-height:110px;border-radius:10px;border:1px solid var(--line);cursor:pointer}
+  .empty{color:var(--muted);text-align:center;padding:26px 10px;font-size:14.5px}
+  .progress{height:9px;background:#e8eef5;border-radius:999px;overflow:hidden;margin-top:8px}
+  .progress>div{height:100%;background:linear-gradient(90deg,#14532d,#25a35c);border-radius:999px}
+  @media(max-width:760px){
+    .kpis{grid-template-columns:1fr 1fr}
+    .kpi .value{font-size:22px}
+    .grid2{grid-template-columns:1fr}
+    nav.tabs{top:68px}
+    .card{padding:16px}
+    table{font-size:13.5px}
+    th,td{padding:8px 6px}
+    .hide-m{display:none}
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+/* ================================================================
+   CONFIGURATION SUPABASE — à remplir lors du déploiement.
+   Laisser vide = mode démo (données locales dans le navigateur).
+   Ne mettre ici QUE la clé publique "anon" — jamais la clé secrète.
+   ================================================================ */
+const SUPABASE_URL = "https://rcgqgkplbhlujhnmpden.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJjZ3Fna3BsYmhsdWpobm1wZGVuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3MzQwNDUsImV4cCI6MjExNDMxMDA0NX0.vBoEL7P-MUHFTkgmUWYAt4KlC2v8gJgeAb3SQmDTBuI";
+const OWNER_EMAIL = "H.hanfichi@gmail.com";
+const PHOTO_BUCKET = "factures";
+const DEMO_KEY = "syndic-immeuble-demo-v1";
+/* ================================================================
+   CORE START — logique de calcul pure (sans DOM), testée par script
+   ================================================================ */
+const MONTHS_FR = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+function monthIndex(ym){ const [y,m]=String(ym).split("-").map(Number); return y*12+(m-1); }
+function monthFromIndex(i){ const y=Math.floor(i/12), m=(i%12)+1; return y+"-"+String(m).padStart(2,"0"); }
+function addMonths(ym,n){ return monthFromIndex(monthIndex(ym)+n); }
+function monthLabel(ym){ if(!ym) return "—"; const [y,m]=ym.split("-").map(Number); return MONTHS_FR[m-1]+" "+y; }
+function monthOfDate(d){ return String(d).slice(0,7); }
+function endOfMonth(ym){ const [y,m]=ym.split("-").map(Number); const last=new Date(y,m,0).getDate(); return ym+"-"+String(last).padStart(2,"0"); }
+function fmtDH(n){ const v=Math.round((Number(n)||0)*100)/100;
+  return v.toLocaleString("fr-FR",{minimumFractionDigits:(v%1?2:0),maximumFractionDigits:2})+" DH"; }
+function fmtDate(d){ if(!d) return "—"; const [y,m,j]=String(d).slice(0,10).split("-"); return j+"/"+m+"/"+y; }
+
+/* Statut cotisation mensuelle d'un appartement, arrêté à la fin du mois refMonth.
+   Seuls les paiements datés au plus tard à la fin de refMonth comptent. */
+function apartmentMonthlyStatus(aptId, payments, settings, refMonth){
+  const fee = Number(settings.monthly_fee)||0;
+  const start = settings.start_month;
+  const limit = endOfMonth(refMonth);
+  const totalPaid = payments
+    .filter(p=>p.apartment_id===aptId && p.kind==="monthly" && String(p.date)<=limit)
+    .reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const nbMonthsDue = Math.max(0, monthIndex(refMonth)-monthIndex(start)+1);
+  const due = nbMonthsDue*fee;
+  const balance = totalPaid-due;
+  const arrears = Math.max(0,-balance);
+  const advance = Math.max(0,balance);
+  const fullMonthsPaid = fee>0 ? Math.floor(totalPaid/fee) : 0;
+  const paidThrough = fullMonthsPaid>0 ? addMonths(start, fullMonthsPaid-1) : null;
+  const partialRemainder = fee>0 ? Math.round((totalPaid-fullMonthsPaid*fee)*100)/100 : 0;
+  const firstUnpaidMonth = addMonths(start, fullMonthsPaid);
+  return { totalPaid, due, nbMonthsDue, balance, arrears, advance,
+           fullMonthsPaid, paidThrough, partialRemainder, firstUnpaidMonth,
+           isLate: arrears>0, isAdvance: advance>0 };
+}
+
+function exceptionalStatus(exc, aptId, payments){
+  const due = Number(exc.amount_per_apartment)||0;
+  const paid = payments
+    .filter(p=>p.kind==="exceptional" && p.exceptional_id===exc.id && p.apartment_id===aptId)
+    .reduce((s,p)=>s+(Number(p.amount)||0),0);
+  return { due, paid, remaining: Math.max(0,due-paid), done: paid>=due && due>0 };
+}
+
+function cashBalance(settings, payments, expenses, asOfDate){
+  const lim = asOfDate || "9999-12-31";
+  const inSum = payments.filter(p=>String(p.date)<=lim).reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const outSum = expenses.filter(e=>String(e.date)<=lim).reduce((s,e)=>s+(Number(e.amount)||0),0);
+  return (Number(settings.opening_balance)||0) + inSum - outSum;
+}
+
+/* Récap complet d'un mois, pour l'état WhatsApp du groupe. */
+function monthRecap(month, data){
+  const { settings, apartments, payments, expenses, exceptionals } = data;
+  const fee = Number(settings.monthly_fee)||0;
+  const expected = monthIndex(month) >= monthIndex(settings.start_month) ? apartments.length*fee : 0;
+  const inMonth = payments.filter(p=>monthOfDate(p.date)===month);
+  const receivedMonthly = inMonth.filter(p=>p.kind==="monthly").reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const receivedExceptional = inMonth.filter(p=>p.kind==="exceptional").reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const monthExpenses = expenses.filter(e=>monthOfDate(e.date)===month)
+    .slice().sort((a,b)=>String(a.date)<String(b.date)?-1:1);
+  const expensesTotal = monthExpenses.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  const balanceEnd = cashBalance(settings, payments, expenses, endOfMonth(month));
+  const latecomers = apartments.map(a=>{
+      const st = apartmentMonthlyStatus(a.id, payments, settings, month);
+      return { apartment:a, arrears:st.arrears, firstUnpaidMonth:st.firstUnpaidMonth };
+    }).filter(x=>x.arrears>0).sort((x,y)=>y.arrears-x.arrears);
+  const excConcerned = exceptionals.filter(ex=>
+      monthOfDate(ex.date)===month ||
+      payments.some(p=>p.kind==="exceptional" && p.exceptional_id===ex.id && monthOfDate(p.date)===month)
+    ).map(ex=>{
+      const dueTotal = (Number(ex.amount_per_apartment)||0)*apartments.length;
+      const collected = payments.filter(p=>p.kind==="exceptional" && p.exceptional_id===ex.id && String(p.date)<=endOfMonth(month))
+        .reduce((s,p)=>s+(Number(p.amount)||0),0);
+      return { exceptional:ex, dueTotal, collected, remaining:Math.max(0,dueTotal-collected) };
+    });
+  return { month, expected, receivedMonthly, receivedExceptional,
+           receivedTotal: receivedMonthly+receivedExceptional,
+           monthExpenses, expensesTotal, balanceEnd, latecomers, excConcerned };
+}
+
+/* Numéro marocain -> format international wa.me (2126XXXXXXXX) */
+function normalizePhoneMA(phone){
+  let d = String(phone||"").replace(/[^\d+]/g,"");
+  if(d.startsWith("+")) d=d.slice(1);
+  if(d.startsWith("00212")) d=d.slice(2);
+  else if(d.startsWith("212")) { /* déjà international */ }
+  else if(d.startsWith("0")) d="212"+d.slice(1);
+  else if(d.length===9) d="212"+d;
+  return /^\d{11,15}$/.test(d) ? d : "";
+}
+
+const METHOD_LABELS = { especes:"espèces", virement:"virement", cheque:"chèque" };
+const METHOD_DARIJA = { especes:"cash", virement:"virement", cheque:"chèque" };
+
+function buildReceiptMessage(data, payment){
+  const apt = data.apartments.find(a=>a.id===payment.apartment_id) || {};
+  const lines = [];
+  lines.push("Salam "+(apt.name||("appartement "+(apt.number||"")))+",");
+  if(payment.kind==="exceptional"){
+    const ex = data.exceptionals.find(e=>e.id===payment.exceptional_id);
+    lines.push("twassalt b "+fmtDH(payment.amount)+" dyal l cotisation exceptionnelle"+(ex?" « "+ex.title+" »":"")+" ("+(METHOD_DARIJA[payment.method]||payment.method)+") nhar "+fmtDate(payment.date)+".");
+    if(ex){
+      const st = exceptionalStatus(ex, apt.id, data.payments);
+      lines.push(st.remaining>0 ? "Baqi 3lik "+fmtDH(st.remaining)+" f had l cotisation." : "Had l cotisation kamla, ma baqi 3lik walou fiha.");
+    }
+  } else {
+    lines.push("twassalt b "+fmtDH(payment.amount)+" dyal cotisation syndic ("+(METHOD_DARIJA[payment.method]||payment.method)+") nhar "+fmtDate(payment.date)+".");
+    const st = apartmentMonthlyStatus(apt.id, data.payments, data.settings, monthOfDate(payment.date));
+    if(st.paidThrough) lines.push("Khallasti hta l chhar "+monthLabel(st.paidThrough)+".");
+    if(st.arrears>0) lines.push("Baqi 3lik "+fmtDH(st.arrears)+" dyal retard.");
+    else if(st.advance>0) lines.push("3ndek avance dyal "+fmtDH(st.advance)+".");
+  }
+  lines.push("Choukran.");
+  lines.push("— Syndic, "+data.settings.building_name);
+  return lines.join("\n");
+}
+
+function buildReminderMessage(data, apt, refMonth){
+  const st = apartmentMonthlyStatus(apt.id, data.payments, data.settings, refMonth);
+  const lines = [];
+  lines.push("Salam "+(apt.name||("appartement "+apt.number))+",");
+  lines.push("ghir bghit nfekrek b cotisation syndic : baqi 3lik "+fmtDH(st.arrears)+
+    " (men chhar "+monthLabel(st.firstUnpaidMonth)+" hta l "+monthLabel(refMonth)+").");
+  lines.push("Ila khallasti deja, ghir goulha liya bach nsajjelha. Choukran 3la tafahhoum dyalek.");
+  lines.push("— Syndic, "+data.settings.building_name);
+  return lines.join("\n");
+}
+
+function buildMonthStatement(data, month){
+  const r = monthRecap(month, data);
+  const L = [];
+  L.push("📋 *État dyal syndic — "+monthLabel(month)+"*");
+  L.push("*"+data.settings.building_name+"*");
+  L.push("");
+  L.push("💰 *Cotisations*");
+  L.push("• Li kan khasso ydkhol : "+fmtDH(r.expected));
+  L.push("• Li dkhal had chhar : "+fmtDH(r.receivedMonthly));
+  if(r.receivedExceptional>0) L.push("• Cotisation exceptionnelle li dkhlat : "+fmtDH(r.receivedExceptional));
+  L.push("");
+  L.push("🧾 *Les dépenses dyal chhar*");
+  if(r.monthExpenses.length===0) L.push("• Ma kanet hta dépense had chhar.");
+  else r.monthExpenses.forEach(e=>L.push("• "+fmtDate(e.date)+" — "+e.label+" : "+fmtDH(e.amount)));
+  L.push("• *Total dépenses : "+fmtDH(r.expensesTotal)+"*");
+  if(r.excConcerned.length){
+    L.push("");
+    L.push("📌 *Cotisation exceptionnelle*");
+    r.excConcerned.forEach(x=>L.push("• "+x.exceptional.title+" : dkhal "+fmtDH(x.collected)+" men "+fmtDH(x.dueTotal)+
+      (x.remaining>0?" (baqi "+fmtDH(x.remaining)+")":" (kamla ✅)")));
+  }
+  L.push("");
+  L.push("🏦 *Solde dyal la caisse f akhir chhar : "+fmtDH(r.balanceEnd)+"*");
+  L.push("");
+  if(r.latecomers.length===0){
+    L.push("✅ Kolchi khallas, ma kayn hta retard. Choukran l jami3.");
+  } else {
+    L.push("⏳ *Li mazal ma khalssouch :*");
+    r.latecomers.forEach(x=>L.push("• Appartement "+x.apartment.number+" — "+(x.apartment.name||"")+" : "+fmtDH(x.arrears)));
+    L.push("Mra7ba b li bgha ykhallas, w li 3ndo chi soual ytasel b syndic.");
+  }
+  L.push("");
+  L.push("— Syndic, "+data.settings.building_name);
+  return L.join("\n");
+}
+
+const ANNOUNCE_TYPES = {
+  reunion:"Réunion", coupure:"Coupure d'eau / électricité", travaux:"Travaux",
+  rappel:"Rappel de paiement", autre:"Annonce"
+};
+const ANNOUNCE_DARIJA = {
+  reunion:"Ijtima3", coupure:"9at3 lma / ddaw", travaux:"Achghal / réparation",
+  rappel:"Tadkir b lkhlas", autre:"Ikhbar"
+};
+function buildAnnouncement(data, ann){
+  const L = [];
+  L.push("📢 *IKHBAR — "+data.settings.building_name+"*");
+  L.push("*"+(ANNOUNCE_DARIJA[ann.type]||"Ikhbar")+"*");
+  if(ann.title) L.push("*"+ann.title+"*");
+  L.push("");
+  L.push(String(ann.body||"").trim());
+  L.push("");
+  L.push("📅 "+fmtDate(ann.date));
+  L.push("— Syndic dyal l3imara");
+  return L.join("\n");
+}
+/* CORE END */
+/* ================================================================
+   État + couche de données (démo localStorage OU Supabase)
+   ================================================================ */
+const DEMO_MODE = !(SUPABASE_URL && SUPABASE_ANON_KEY);
+let sb = null;
+let state = {
+  user: null, loading: true, view: "dashboard",
+  passwordSetup: false,     // retour d'invitation/récupération Supabase : définir le mot de passe
+  loginError: "",           // message affiché sur l'écran de connexion (lien expiré…)
+  settings: { building_name:"Immeuble", monthly_fee:100, start_month:"2026-11", opening_balance:0 },
+  apartments: [], payments: [], exceptionals: [], expenses: [], announcements: [],
+  photoUrls: {},            // expense_id -> url signée (Supabase)
+  etatMonth: null,          // mois choisi pour l'état WhatsApp
+  editingApt: null, editingPayment: null, editingExpense: null, editingExc: null,
+  lastReceipt: null,        // payment_id dont on montre le reçu
+  annPreview: null
+};
+function uid(){ return (crypto.randomUUID ? crypto.randomUUID() :
+  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==="x"?r:(r&0x3|0x8)).toString(16);})); }
+function todayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function currentMonth(){ return todayISO().slice(0,7); }
+function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),3200); }
+function data(){ return { settings:state.settings, apartments:state.apartments, payments:state.payments,
+  expenses:state.expenses, exceptionals:state.exceptionals }; }
+function aptById(id){ return state.apartments.find(a=>a.id===id); }
+function sortedApts(){ return state.apartments.slice().sort((a,b)=>(Number(a.number)||0)-(Number(b.number)||0)); }
+
+function defaultApartments(){
+  return Array.from({length:9},(_,i)=>({ id:uid(), number:String(i+1), name:"Appartement "+(i+1), phone:"" }));
+}
+function demoSeed(withExamples){
+  const apts = defaultApartments();
+  const base = { settings:{ building_name:"Immeuble (exemple)", monthly_fee:100, start_month:"2026-11", opening_balance:0 },
+    apartments:apts, payments:[], exceptionals:[], expenses:[], announcements:[] };
+  if(!withExamples){ base.settings.building_name="Immeuble"; return base; }
+  const names=["Exemple — Amine","Exemple — Sara","Exemple — Youssef","Exemple — Khadija","Exemple — Omar",
+               "Exemple — Lina","Exemple — Karim","Exemple — Nadia","Exemple — Hassan"];
+  apts.forEach((a,i)=>a.name=names[i]);
+  const P=(i,amount,date,method,kind,exc)=>({id:uid(),apartment_id:apts[i].id,kind:kind||"monthly",
+    exceptional_id:exc||null,amount,date,method:method||"especes",note:"Exemple"});
+  base.payments=[
+    P(0,200,"2026-11-05"), P(1,600,"2026-11-06","virement"),           // Sara : 6 mois d'avance
+    P(2,100,"2026-11-08"), P(3,200,"2026-12-02"), P(4,50,"2026-11-10"), // Omar : partiel
+    P(5,200,"2026-11-12","cheque"), P(6,100,"2026-12-03"), P(7,200,"2026-12-05","virement")
+    // Hassan (n°9) : rien payé -> retard nov+déc
+  ];
+  const exc={id:uid(),title:"Exemple — Réparation porte d'entrée",amount_per_apartment:50,date:"2026-12-10",note:""};
+  base.exceptionals=[exc];
+  base.payments.push(P(0,50,"2026-12-12","especes","exceptional",exc.id));
+  base.payments.push(P(1,50,"2026-12-13","virement","exceptional",exc.id));
+  base.expenses=[
+    {id:uid(),date:"2026-11-15",category:"Nettoyage",label:"Exemple — Nettoyage des escaliers",amount:200,note:"",photo_path:null,photo_data:null},
+    {id:uid(),date:"2026-12-08",category:"Électricité",label:"Exemple — Facture électricité parties communes",amount:130,note:"",photo_path:null,photo_data:null}
+  ];
+  base.announcements=[{id:uid(),title:"Exemple — Réunion des copropriétaires",type:"reunion",
+    body:"Salam l jami3, ghadi ndirou ijtima3 nhar lhad m3a 18h f l'entrée dyal l3imara. Mra7ba b kolchi.",date:"2026-12-20"}];
+  return base;
+}
+function saveDemo(){
+  try{ localStorage.setItem(DEMO_KEY, JSON.stringify({settings:state.settings,apartments:state.apartments,
+    payments:state.payments,exceptionals:state.exceptionals,expenses:state.expenses,announcements:state.announcements})); }
+  catch(e){ toast("⚠️ Stockage local plein (photos trop lourdes ?)"); }
+}
+function loadDemo(){
+  let raw=null; try{ raw=localStorage.getItem(DEMO_KEY); }catch(e){}
+  const d = raw ? JSON.parse(raw) : demoSeed(true);
+  Object.assign(state,{settings:d.settings,apartments:d.apartments,payments:d.payments,
+    exceptionals:d.exceptionals||[],expenses:d.expenses,announcements:d.announcements||[]});
+  if(!raw) saveDemo();
+}
+
+/* --- Supabase --- */
+async function sbLoadAll(){
+  const [s,a,p,e,x,n]=await Promise.all([
+    sb.from("settings").select("*").eq("id",1).maybeSingle(),
+    sb.from("apartments").select("*"),
+    sb.from("payments").select("*").order("date",{ascending:false}),
+    sb.from("expenses").select("*").order("date",{ascending:false}),
+    sb.from("exceptionals").select("*").order("date",{ascending:false}),
+    sb.from("announcements").select("*").order("date",{ascending:false})
+  ]);
+  for(const r of [s,a,p,e,x,n]) if(r.error) throw r.error;
+  if(s.data) state.settings={building_name:s.data.building_name,monthly_fee:Number(s.data.monthly_fee),
+    start_month:s.data.start_month,opening_balance:Number(s.data.opening_balance)};
+  state.apartments=a.data||[]; state.payments=(p.data||[]).map(normPayment);
+  state.expenses=(e.data||[]).map(r=>({...r,amount:Number(r.amount),photo_data:null}));
+  state.exceptionals=(x.data||[]).map(r=>({...r,amount_per_apartment:Number(r.amount_per_apartment)}));
+  state.announcements=n.data||[];
+  if(state.apartments.length===0){           // premier lancement : créer les 9 appartements
+    const apts=defaultApartments();
+    const {error}=await sb.from("apartments").insert(apts);
+    if(!error) state.apartments=apts;
+    await sb.from("settings").upsert({id:1,...state.settings});
+  }
+  await refreshPhotoUrls();
+}
+function normPayment(r){ return {...r,amount:Number(r.amount)}; }
+async function refreshPhotoUrls(){
+  state.photoUrls={};
+  for(const e of state.expenses){
+    if(e.photo_path){
+      const {data:u}=await sb.storage.from(PHOTO_BUCKET).createSignedUrl(e.photo_path,3600);
+      if(u) state.photoUrls[e.id]=u.signedUrl;
+    }
+  }
+}
+/* Écritures génériques : table = apartments|payments|expenses|exceptionals|announcements */
+async function dbInsert(table,row){
+  if(DEMO_MODE){ state[table].push(row); saveDemo(); return row; }
+  const clean={...row}; delete clean.photo_data;
+  const {data:d,error}=await sb.from(table).insert(clean).select().single();
+  if(error) throw error;
+  state[table].push(table==="payments"?normPayment(d):d); return d;
+}
+async function dbUpdate(table,id,patch){
+  if(DEMO_MODE){ Object.assign(state[table].find(r=>r.id===id),patch); saveDemo(); return; }
+  const clean={...patch}; delete clean.photo_data;
+  const {error}=await sb.from(table).update(clean).eq("id",id);
+  if(error) throw error;
+  Object.assign(state[table].find(r=>r.id===id),patch);
+}
+async function dbDelete(table,id){
+  if(DEMO_MODE){ state[table]=state[table].filter(r=>r.id!==id); saveDemo(); return; }
+  const {error}=await sb.from(table).delete().eq("id",id);
+  if(error) throw error;
+  state[table]=state[table].filter(r=>r.id!==id);
+}
+async function dbSaveSettings(){
+  if(DEMO_MODE){ saveDemo(); return; }
+  const {error}=await sb.from("settings").upsert({id:1,...state.settings});
+  if(error) throw error;
+}
+/* ================================================================
+   Rendu
+   ================================================================ */
+const VIEWS=[["dashboard","🏠 Tableau de bord"],["apartments","🚪 Appartements"],["payments","💵 Paiements"],
+  ["exceptional","📌 Exceptionnel"],["expenses","🧾 Dépenses"],["etat","📋 État du mois"],
+  ["ikhbarat","📢 Ikhbarat"],["settings","⚙️ Réglages"]];
+function render(){
+  const app=document.getElementById("app");
+  if(state.loading){ app.innerHTML='<main><div class="card empty">Chargement…</div></main>'; return; }
+  if(!DEMO_MODE && state.passwordSetup){ app.innerHTML=passwordSetupHTML(); bindPasswordSetup(); return; }
+  if(!DEMO_MODE && !state.user){ app.innerHTML=loginHTML(); bindLogin(); return; }
+  const cm=currentMonth();
+  const rec=monthRecap(cm,data());
+  const lateTotal=rec.latecomers.reduce((s,x)=>s+x.arrears,0);
+  const solde=cashBalance(state.settings,state.payments,state.expenses);
+  app.innerHTML=`
+  <header>
+    <div class="brand"><div class="brand-mark">🏢</div>
+      <div><h1>Syndic — ${esc(state.settings.building_name)}</h1>
+      <div class="subtitle">${state.apartments.length} appartements · cotisation ${fmtDH(state.settings.monthly_fee)}/mois · depuis ${monthLabel(state.settings.start_month)}</div></div>
+    </div>
+    <div class="who">${DEMO_MODE?"🧪 Mode démo":esc(state.user.email)}
+      ${DEMO_MODE?"":'<button onclick="logout()">Déconnexion</button>'}</div>
+  </header>
+  <main>
+    ${DEMO_MODE?`<div class="demo-banner"><span>🧪 <b>Mode démo</b> — les données restent dans ce navigateur (exemples modifiables). Le déploiement Supabase/GitHub se fera ensuite.</span>
+      <span class="row-actions" style="margin:0">
+        <button class="btn small secondary" onclick="resetDemo(true)">↺ Réinitialiser les exemples</button>
+        <button class="btn small secondary" onclick="resetDemo(false)">Vider (9 appartements vierges)</button>
+      </span></div>`:""}
+    <section class="kpis">
+      <div class="kpi hero"><div class="label">💰 Solde de caisse</div><div class="value">${fmtDH(solde)}</div>
+        <div class="sub">départ ${fmtDH(state.settings.opening_balance)} + paiements − dépenses</div></div>
+      <div class="kpi"><div class="label">📥 Reçu en ${monthLabel(cm)}</div><div class="value">${fmtDH(rec.receivedTotal)}</div>
+        <div class="sub">attendu : ${fmtDH(rec.expected)}${rec.receivedExceptional?" · dont exceptionnel "+fmtDH(rec.receivedExceptional):""}</div></div>
+      <div class="kpi"><div class="label">🧾 Dépenses en ${monthLabel(cm)}</div><div class="value">${fmtDH(rec.expensesTotal)}</div>
+        <div class="sub">${rec.monthExpenses.length} dépense(s) ce mois</div></div>
+      <div class="kpi ${lateTotal>0?"alert":""}"><div class="label">⏳ Retard total</div><div class="value">${fmtDH(lateTotal)}</div>
+        <div class="sub">${rec.latecomers.length} appartement(s) en retard</div></div>
+    </section>
+    <nav class="tabs">${VIEWS.map(([v,l])=>`<button class="${state.view===v?"active":""}" onclick="go('${v}')">${l}</button>`).join("")}</nav>
+    <div id="view">${viewHTML(cm)}</div>
+  </main>`;
+  bindView();
+}
+function go(v){ state.view=v; state.editingApt=state.editingPayment=state.editingExpense=state.editingExc=null; render(); window.scrollTo(0,0); }
+function viewHTML(cm){
+  switch(state.view){
+    case "apartments": return apartmentsHTML(cm);
+    case "payments": return paymentsHTML();
+    case "exceptional": return exceptionalHTML();
+    case "expenses": return expensesHTML();
+    case "etat": return etatHTML(cm);
+    case "ikhbarat": return ikhbaratHTML();
+    case "settings": return settingsHTML();
+    default: return dashboardHTML(cm);
+  }
+}
+function statusBadge(st,cm){
+  if(st.arrears>0) return `<span class="badge late">Retard ${fmtDH(st.arrears)}</span>`;
+  if(st.advance>0) return `<span class="badge adv">Avance ${fmtDH(st.advance)}</span>`;
+  return `<span class="badge ok">À jour</span>`;
+}
+function statusText(st){
+  const parts=[];
+  parts.push(st.paidThrough?("Payé jusqu'à <b>"+monthLabel(st.paidThrough)+"</b>"):"Aucun mois entièrement payé");
+  if(st.partialRemainder>0) parts.push("dont "+fmtDH(st.partialRemainder)+" sur "+monthLabel(st.firstUnpaidMonth));
+  if(st.arrears>0) parts.push("retard depuis "+monthLabel(st.firstUnpaidMonth));
+  return parts.join(" · ");
+}
+function waButtons(phone,msg,small){
+  const n=normalizePhoneMA(phone);
+  const cls=small?"btn small":"btn";
+  return `${n?`<a class="${cls} wa" style="text-decoration:none" target="_blank" rel="noopener"
+      href="https://wa.me/${n}?text=${encodeURIComponent(msg)}">💬 WhatsApp</a>`
+    :`<button class="${cls} wa" disabled title="Ajoutez le numéro WhatsApp de l'appartement">💬 WhatsApp</button>`}
+    <button class="${cls} secondary" onclick="copyText(this)" data-text="${esc(msg)}">📋 Copier</button>`;
+}
+async function copyText(btn){
+  const txt=btn.getAttribute("data-text");
+  try{ await navigator.clipboard.writeText(txt); toast("✅ Message copié"); }
+  catch(e){ const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta);
+    ta.select(); document.execCommand("copy"); ta.remove(); toast("✅ Message copié"); }
+}
+async function shareText(txt){
+  if(navigator.share){ try{ await navigator.share({text:txt}); return; }catch(e){ if(e.name==="AbortError") return; } }
+  try{ await navigator.clipboard.writeText(txt); toast("✅ Copié — collez-le dans le groupe WhatsApp"); }
+  catch(e){ toast("Copie impossible sur ce navigateur"); }
+}
+
+function dashboardHTML(cm){
+  const rec=monthRecap(cm,data());
+  const recent=state.payments.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1).slice(0,6);
+  const pct=rec.expected>0?Math.min(100,Math.round(rec.receivedMonthly/rec.expected*100)):0;
+  return `
+  <div class="card"><h2>📅 ${monthLabel(cm)}</h2>
+    <p class="hint">Cotisations du mois reçues : <b>${fmtDH(rec.receivedMonthly)}</b> sur ${fmtDH(rec.expected)} attendus (${pct}%).</p>
+    <div class="progress"><div style="width:${pct}%"></div></div>
+    <div class="row-actions" style="margin-top:16px">
+      <button class="btn" onclick="go('payments')">➕ Enregistrer un paiement</button>
+      <button class="btn secondary" onclick="go('expenses')">➕ Ajouter une dépense</button>
+      <button class="btn secondary" onclick="go('etat')">📋 État du mois WhatsApp</button>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>⏳ Retardataires</h2>
+      ${rec.latecomers.length===0?'<div class="empty">✅ Aucun retard, tout le monde est à jour.</div>':
+      `<table><tr><th>Appartement</th><th class="num">Retard</th><th></th></tr>
+       ${rec.latecomers.map(x=>`<tr><td><b>n°${esc(x.apartment.number)}</b> — ${esc(x.apartment.name)}<br>
+          <span style="color:var(--muted);font-size:13px">depuis ${monthLabel(x.firstUnpaidMonth)}</span></td>
+          <td class="num"><b>${fmtDH(x.arrears)}</b></td>
+          <td class="num">${waButtons(x.apartment.phone,buildReminderMessage(data(),x.apartment,cm),true)}</td></tr>`).join("")}
+       </table>`}
+    </div>
+    <div class="card"><h2>💵 Derniers paiements</h2>
+      ${recent.length===0?'<div class="empty">Aucun paiement enregistré.</div>':
+      `<table><tr><th>Date</th><th>Appartement</th><th class="num">Montant</th></tr>
+       ${recent.map(p=>{const a=aptById(p.apartment_id)||{};return `<tr><td>${fmtDate(p.date)}</td>
+          <td>n°${esc(a.number||"?")} — ${esc(a.name||"")}${p.kind==="exceptional"?' <span class="badge part">exceptionnel</span>':""}</td>
+          <td class="num"><b>${fmtDH(p.amount)}</b><br><span style="color:var(--muted);font-size:12.5px">${METHOD_LABELS[p.method]||p.method}</span></td></tr>`;}).join("")}
+       </table>`}
+    </div>
+  </div>`;
+}
+
+function apartmentsHTML(cm){
+  const ed=state.editingApt;
+  return `
+  <div class="card"><h2>🚪 Appartements (${state.apartments.length})</h2>
+    <p class="hint">Le statut est calculé automatiquement depuis ${monthLabel(state.settings.start_month)} :
+    un paiement de 600 DH couvre 6 mois d'un coup. Le numéro WhatsApp sert aux reçus et rappels.</p>
+    <div class="apt-cards">
+    ${sortedApts().map(a=>{
+      const st=apartmentMonthlyStatus(a.id,state.payments,state.settings,cm);
+      if(ed===a.id) return `<div class="apt"><form data-form="apt-edit" data-id="${a.id}">
+        <label class="f"><span>Numéro</span><input name="number" value="${esc(a.number)}" required></label>
+        <label class="f"><span>Nom (propriétaire / occupant)</span><input name="name" value="${esc(a.name)}" required></label>
+        <label class="f"><span>Téléphone WhatsApp</span><input name="phone" value="${esc(a.phone||"")}" placeholder="06 XX XX XX XX"></label>
+        <div class="row-actions"><button class="btn small">💾 Enregistrer</button>
+        <button type="button" class="btn small secondary" onclick="state.editingApt=null;render()">Annuler</button></div></form></div>`;
+      return `<div class="apt">
+        <div class="top"><div><div class="name">n°${esc(a.number)} — ${esc(a.name)}</div>
+          <div class="meta">${a.phone?esc(a.phone):"pas de numéro WhatsApp"}</div></div>${statusBadge(st,cm)}</div>
+        <div class="status">${statusText(st)}</div>
+        <div class="row-actions">
+          ${st.arrears>0?waButtons(a.phone,buildReminderMessage(data(),a,cm),true):""}
+          <button class="btn small secondary" onclick="state.editingApt='${a.id}';render()">✏️ Modifier</button>
+        </div></div>`;
+    }).join("")}
+    </div>
+    <h3>➕ Ajouter un appartement</h3>
+    <form data-form="apt-add"><div class="grid">
+      <label class="f"><span>Numéro</span><input name="number" required placeholder="10"></label>
+      <label class="f"><span>Nom</span><input name="name" required placeholder="Nom du propriétaire"></label>
+      <label class="f"><span>Téléphone WhatsApp</span><input name="phone" placeholder="06 XX XX XX XX"></label>
+    </div><button class="btn">Ajouter</button></form>
+  </div>`;
+}
+function aptOptions(sel){
+  return sortedApts().map(a=>`<option value="${a.id}" ${a.id===sel?"selected":""}>n°${esc(a.number)} — ${esc(a.name)}</option>`).join("");
+}
+function methodOptions(sel){
+  return Object.entries(METHOD_LABELS).map(([v,l])=>`<option value="${v}" ${v===sel?"selected":""}>${l}</option>`).join("");
+}
+function paymentsHTML(){
+  const ed=state.payments.find(p=>p.id===state.editingPayment);
+  const list=state.payments.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:(b.date===a.date?0:1));
+  const receipt=state.payments.find(p=>p.id===state.lastReceipt);
+  return `
+  ${receipt?`<div class="card"><h2>🧾 Reçu prêt à envoyer</h2>
+    <div class="preview">${esc(buildReceiptMessage(data(),receipt))}</div>
+    <div class="row-actions" style="margin-top:12px">
+      ${waButtons((aptById(receipt.apartment_id)||{}).phone,buildReceiptMessage(data(),receipt))}
+      <button class="btn secondary" onclick="state.lastReceipt=null;render()">Fermer</button>
+    </div></div>`:""}
+  <div class="card"><h2>${ed?"✏️ Modifier le paiement":"💵 Enregistrer un paiement"}</h2>
+    <p class="hint">Montant libre : 100 DH = 1 mois, 600 DH = 6 mois d'avance, un montant partiel est accepté aussi.
+    Pour une cotisation exceptionnelle, utilisez l'onglet « Exceptionnel ».</p>
+    <form data-form="payment" data-id="${ed?ed.id:""}"><div class="grid">
+      <label class="f"><span>Appartement</span><select name="apartment_id">${aptOptions(ed?ed.apartment_id:null)}</select></label>
+      <label class="f"><span>Montant (DH)</span><input name="amount" type="number" min="0" step="0.01" required value="${ed?ed.amount:state.settings.monthly_fee}"></label>
+      <label class="f"><span>Date du paiement</span><input name="date" type="date" required value="${ed?ed.date:todayISO()}"></label>
+      <label class="f"><span>Mode de paiement</span><select name="method">${methodOptions(ed?ed.method:"especes")}</select></label>
+      <label class="f"><span>Note (optionnel)</span><input name="note" value="${ed?esc(ed.note||""):""}" placeholder="ex. 6 mois d'avance"></label>
+    </div>
+    <div class="row-actions"><button class="btn">${ed?"💾 Enregistrer":"➕ Ajouter le paiement"}</button>
+    ${ed?'<button type="button" class="btn secondary" onclick="state.editingPayment=null;render()">Annuler</button>':""}</div></form>
+  </div>
+  <div class="card"><h2>Historique des paiements (${list.length})</h2>
+    ${list.length===0?'<div class="empty">Aucun paiement.</div>':
+    `<div style="overflow-x:auto"><table><tr><th>Date</th><th>Appartement</th><th>Type</th><th class="hide-m">Mode</th><th class="num">Montant</th><th></th></tr>
+    ${list.map(p=>{const a=aptById(p.apartment_id)||{};
+      const ex=p.kind==="exceptional"?state.exceptionals.find(e=>e.id===p.exceptional_id):null;
+      return `<tr><td>${fmtDate(p.date)}</td><td>n°${esc(a.number||"?")} — ${esc(a.name||"")}</td>
+      <td>${p.kind==="exceptional"?`<span class="badge part">exceptionnel</span> ${esc(ex?ex.title:"")}`:'<span class="badge grey">mensuel</span>'}
+        ${p.note?`<br><span style="color:var(--muted);font-size:12.5px">${esc(p.note)}</span>`:""}</td>
+      <td class="hide-m">${METHOD_LABELS[p.method]||p.method}</td><td class="num"><b>${fmtDH(p.amount)}</b></td>
+      <td class="num"><span class="row-actions" style="justify-content:flex-end;margin:0">
+        <button class="btn small wa" onclick="state.lastReceipt='${p.id}';render();window.scrollTo(0,0)">🧾 Reçu</button>
+        <button class="btn small secondary" onclick="state.editingPayment='${p.id}';render()">✏️</button>
+        <button class="btn small danger" onclick="deleteRow('payments','${p.id}','ce paiement')">🗑️</button>
+      </span></td></tr>`;}).join("")}</table></div>`}
+  </div>`;
+}
+
+function exceptionalHTML(){
+  const ed=state.exceptionals.find(e=>e.id===state.editingExc);
+  return `
+  <div class="card"><h2>${ed?"✏️ Modifier l'appel exceptionnel":"📌 Nouvelle cotisation exceptionnelle"}</h2>
+    <p class="hint">Exemple : réparation, peinture, porte d'entrée… Le montant est le même pour chaque appartement,
+    et le suivi est séparé de la cotisation mensuelle.</p>
+    <form data-form="exceptional" data-id="${ed?ed.id:""}"><div class="grid">
+      <label class="f"><span>Motif</span><input name="title" required value="${ed?esc(ed.title):""}" placeholder="ex. Réparation ascenseur"></label>
+      <label class="f"><span>Montant par appartement (DH)</span><input name="amount_per_apartment" type="number" min="0" step="0.01" required value="${ed?ed.amount_per_apartment:""}"></label>
+      <label class="f"><span>Date de l'appel</span><input name="date" type="date" required value="${ed?ed.date:todayISO()}"></label>
+    </div>
+    <div class="row-actions"><button class="btn">${ed?"💾 Enregistrer":"➕ Créer l'appel"}</button>
+    ${ed?'<button type="button" class="btn secondary" onclick="state.editingExc=null;render()">Annuler</button>':""}</div></form>
+  </div>
+  ${state.exceptionals.length===0?'<div class="card empty">Aucune cotisation exceptionnelle pour le moment.</div>':
+  state.exceptionals.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1).map(ex=>{
+    const dueTotal=(Number(ex.amount_per_apartment)||0)*state.apartments.length;
+    const collected=state.payments.filter(p=>p.kind==="exceptional"&&p.exceptional_id===ex.id)
+      .reduce((s,p)=>s+(Number(p.amount)||0),0);
+    const pct=dueTotal>0?Math.min(100,Math.round(collected/dueTotal*100)):0;
+    return `<div class="card"><h2>📌 ${esc(ex.title)}</h2>
+      <p class="hint">${fmtDH(ex.amount_per_apartment)} par appartement · appel du ${fmtDate(ex.date)} ·
+      collecté <b>${fmtDH(collected)}</b> sur ${fmtDH(dueTotal)} (${pct}%)</p>
+      <div class="progress"><div style="width:${pct}%"></div></div>
+      <h3>Enregistrer un paiement pour cet appel</h3>
+      <form data-form="exc-payment" data-id="${ex.id}"><div class="grid">
+        <label class="f"><span>Appartement</span><select name="apartment_id">${aptOptions()}</select></label>
+        <label class="f"><span>Montant (DH)</span><input name="amount" type="number" min="0" step="0.01" required value="${ex.amount_per_apartment}"></label>
+        <label class="f"><span>Date</span><input name="date" type="date" required value="${todayISO()}"></label>
+        <label class="f"><span>Mode</span><select name="method">${methodOptions("especes")}</select></label>
+      </div><button class="btn">➕ Ajouter</button></form>
+      <h3>Suivi par appartement</h3>
+      <div style="overflow-x:auto"><table><tr><th>Appartement</th><th class="num">Payé</th><th class="num">Restant</th><th>Statut</th></tr>
+      ${sortedApts().map(a=>{const st=exceptionalStatus(ex,a.id,state.payments);
+        return `<tr><td>n°${esc(a.number)} — ${esc(a.name)}</td><td class="num">${fmtDH(st.paid)}</td>
+        <td class="num">${fmtDH(st.remaining)}</td>
+        <td>${st.done?'<span class="badge ok">Payé ✅</span>':(st.paid>0?'<span class="badge part">Partiel</span>':'<span class="badge late">Non payé</span>')}</td></tr>`;}).join("")}
+      </table></div>
+      <div class="row-actions" style="margin-top:12px">
+        <button class="btn small secondary" onclick="state.editingExc='${ex.id}';render()">✏️ Modifier l'appel</button>
+        <button class="btn small danger" onclick="deleteRow('exceptionals','${ex.id}','cet appel exceptionnel (ses paiements resteront dans l\\'historique)')">🗑️ Supprimer l'appel</button>
+      </div></div>`;
+  }).join("")}`;
+}
+const EXPENSE_CATEGORIES=["Nettoyage","Gardien / concierge","Électricité","Eau","Ascenseur","Réparation","Fournitures","Autre"];
+function expensesHTML(){
+  const ed=state.expenses.find(e=>e.id===state.editingExpense);
+  const list=state.expenses.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1);
+  const total=list.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  return `
+  <div class="card"><h2>${ed?"✏️ Modifier la dépense":"🧾 Ajouter une dépense"}</h2>
+    <p class="hint">Les dépenses déjà faites peuvent être saisies avec leur vraie date (même passée).
+    Joignez la photo de la facture si vous l'avez.</p>
+    <form data-form="expense" data-id="${ed?ed.id:""}"><div class="grid">
+      <label class="f"><span>Libellé</span><input name="label" required value="${ed?esc(ed.label):""}" placeholder="ex. Nettoyage des escaliers"></label>
+      <label class="f"><span>Catégorie</span><input name="category" list="cats" value="${ed?esc(ed.category||""):""}" placeholder="Choisir ou écrire">
+        <datalist id="cats">${EXPENSE_CATEGORIES.map(c=>`<option value="${c}">`).join("")}</datalist></label>
+      <label class="f"><span>Montant (DH)</span><input name="amount" type="number" min="0" step="0.01" required value="${ed?ed.amount:""}"></label>
+      <label class="f"><span>Date</span><input name="date" type="date" required value="${ed?ed.date:todayISO()}"></label>
+      <label class="f"><span>Photo de la facture</span><input name="photo" type="file" accept="image/*"></label>
+      <label class="f"><span>Note (optionnel)</span><input name="note" value="${ed?esc(ed.note||""):""}"></label>
+    </div>
+    <div class="row-actions"><button class="btn">${ed?"💾 Enregistrer":"➕ Ajouter la dépense"}</button>
+    ${ed?'<button type="button" class="btn secondary" onclick="state.editingExpense=null;render()">Annuler</button>':""}</div></form>
+  </div>
+  <div class="card"><h2>Historique des dépenses — total ${fmtDH(total)}</h2>
+    ${list.length===0?'<div class="empty">Aucune dépense.</div>':
+    `<div style="overflow-x:auto"><table><tr><th>Date</th><th>Libellé</th><th class="hide-m">Catégorie</th><th>Facture</th><th class="num">Montant</th><th></th></tr>
+    ${list.map(e=>{const url=DEMO_MODE?e.photo_data:state.photoUrls[e.id];
+      return `<tr><td>${fmtDate(e.date)}</td><td>${esc(e.label)}${e.note?`<br><span style="color:var(--muted);font-size:12.5px">${esc(e.note)}</span>`:""}</td>
+      <td class="hide-m">${esc(e.category||"—")}</td>
+      <td>${url?`<a href="${url}" target="_blank" rel="noopener"><img class="thumb" src="${url}" alt="Facture"></a>`:"—"}</td>
+      <td class="num"><b>${fmtDH(e.amount)}</b></td>
+      <td class="num"><span class="row-actions" style="justify-content:flex-end;margin:0">
+        <button class="btn small secondary" onclick="state.editingExpense='${e.id}';render()">✏️</button>
+        <button class="btn small danger" onclick="deleteRow('expenses','${e.id}','cette dépense')">🗑️</button>
+      </span></td></tr>`;}).join("")}</table></div>`}
+  </div>`;
+}
+
+function etatHTML(cm){
+  const month=state.etatMonth||cm;
+  const msg=buildMonthStatement(data(),month);
+  return `
+  <div class="card"><h2>📋 État du mois — groupe WhatsApp</h2>
+    <p class="hint">Choisissez le mois : le récap en darija est prêt, avec les noms des retardataires.
+    Partagez-le dans le groupe WhatsApp de l'immeuble, ou copiez-le.</p>
+    <div class="grid" style="max-width:340px">
+      <label class="f"><span>Mois</span><input type="month" id="etat-month" value="${month}"
+        min="${state.settings.start_month}" onchange="state.etatMonth=this.value;render()"></label>
+    </div>
+    <div class="preview">${esc(msg)}</div>
+    <div class="row-actions" style="margin-top:14px">
+      <button class="btn wa" onclick="shareText(document.getElementById('etat-text').value)">💬 Partager (groupe WhatsApp)</button>
+      <button class="btn secondary" onclick="copyText(this)" data-text="${esc(msg)}">📋 Copier</button>
+    </div>
+    <textarea id="etat-text" style="display:none">${esc(msg)}</textarea>
+  </div>`;
+}
+
+function ikhbaratHTML(){
+  const ann=state.annPreview;
+  return `
+  <div class="card"><h2>📢 Ikhbarat — nouvelle annonce</h2>
+    <p class="hint">Écrivez l'annonce, l'application la met en forme en darija, prête à envoyer dans le groupe WhatsApp.</p>
+    <form data-form="announcement"><div class="grid">
+      <label class="f"><span>Type</span><select name="type">
+        ${Object.entries(ANNOUNCE_TYPES).map(([v,l])=>`<option value="${v}" ${ann&&ann.type===v?"selected":""}>${l}</option>`).join("")}
+      </select></label>
+      <label class="f"><span>Titre (optionnel)</span><input name="title" value="${ann?esc(ann.title||""):""}" placeholder="ex. Réunion dimanche 18h"></label>
+      <label class="f"><span>Date</span><input name="date" type="date" value="${ann?ann.date:todayISO()}"></label>
+    </div>
+    <label class="f"><span>Texte de l'annonce</span>
+      <textarea name="body" required placeholder="Salam l jami3, …">${ann?esc(ann.body||""):""}</textarea></label>
+    <div class="row-actions">
+      <button type="button" class="btn secondary" onclick="previewAnnouncement(this.form)">👁️ Aperçu mis en forme</button>
+      <button class="btn">💾 Enregistrer l'annonce</button>
+    </div></form>
+    ${ann?`<h3>Aperçu</h3><div class="preview">${esc(buildAnnouncement(data(),ann))}</div>
+    <div class="row-actions" style="margin-top:12px">
+      <button class="btn wa" onclick="shareText(document.getElementById('ann-text').value)">💬 Partager (groupe WhatsApp)</button>
+      <button class="btn secondary" onclick="copyText(this)" data-text="${esc(buildAnnouncement(data(),ann))}">📋 Copier</button>
+    </div><textarea id="ann-text" style="display:none">${esc(buildAnnouncement(data(),ann))}</textarea>`:""}
+  </div>
+  <div class="card"><h2>Historique des annonces (${state.announcements.length})</h2>
+    ${state.announcements.length===0?'<div class="empty">Aucune annonce enregistrée.</div>':
+    state.announcements.slice().sort((a,b)=>String(b.date)<String(a.date)?-1:1).map(a=>`
+      <div style="border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <b>${esc(a.title||ANNOUNCE_TYPES[a.type]||"Annonce")}</b>
+          <span class="badge grey">${esc(ANNOUNCE_TYPES[a.type]||a.type)} · ${fmtDate(a.date)}</span></div>
+        <div class="preview" style="margin-top:10px">${esc(buildAnnouncement(data(),a))}</div>
+        <div class="row-actions" style="margin-top:10px">
+          <button class="btn small wa" onclick="shareText(this.getAttribute('data-text'))" data-text="${esc(buildAnnouncement(data(),a))}">💬 Partager</button>
+          <button class="btn small secondary" onclick="copyText(this)" data-text="${esc(buildAnnouncement(data(),a))}">📋 Copier</button>
+          <button class="btn small danger" onclick="deleteRow('announcements','${a.id}','cette annonce')">🗑️</button>
+        </div></div>`).join("")}
+  </div>`;
+}
+
+function settingsHTML(){
+  const s=state.settings;
+  return `
+  <div class="card"><h2>⚙️ Réglages</h2>
+    <form data-form="settings"><div class="grid">
+      <label class="f"><span>Nom de l'immeuble</span><input name="building_name" required value="${esc(s.building_name)}"></label>
+      <label class="f"><span>Cotisation mensuelle (DH)</span><input name="monthly_fee" type="number" min="0" step="0.01" required value="${s.monthly_fee}"></label>
+      <label class="f"><span>Mois de départ de la gestion</span><input name="start_month" type="month" required value="${s.start_month}"></label>
+      <label class="f"><span>Solde de caisse de départ (DH)</span><input name="opening_balance" type="number" step="0.01" required value="${s.opening_balance}"></label>
+    </div>
+    <p class="hint">Solde de caisse = solde de départ + tous les paiements − toutes les dépenses.
+    Changer la cotisation ou le mois de départ recalcule tous les statuts.</p>
+    <button class="btn">💾 Enregistrer les réglages</button></form>
+  </div>
+  <div class="card"><h2>📤 Export des données</h2>
+    <p class="hint">Fichier Excel complet (appartements et statuts, paiements, exceptionnel, dépenses, annonces)
+    ou CSV des paiements, à ouvrir dans Excel / LibreOffice.</p>
+    <div class="row-actions">
+      <button class="btn" onclick="exportExcel()">📗 Télécharger Excel (.xlsx)</button>
+      <button class="btn secondary" onclick="exportCSV()">📄 Télécharger CSV (paiements)</button>
+    </div>
+  </div>
+  ${DEMO_MODE?`<div class="card"><h2>🧪 Mode démo</h2>
+    <p class="hint">Les données de démonstration sont stockées uniquement dans ce navigateur.
+    Vous pouvez repartir des exemples ou de 9 appartements vierges.</p>
+    <div class="row-actions">
+      <button class="btn secondary" onclick="resetDemo(true)">↺ Réinitialiser les exemples</button>
+      <button class="btn danger" onclick="resetDemo(false)">Vider (9 appartements vierges)</button>
+    </div></div>`:""}`;
+}
+/* ================================================================
+   Actions / formulaires
+   ================================================================ */
+async function deleteRow(table,id,label){
+  if(!confirm("Supprimer "+label+" ?")) return;
+  try{ await dbDelete(table,id); toast("🗑️ Supprimé"); render(); }
+  catch(e){ toast("Erreur : "+e.message); }
+}
+function resetDemo(withExamples){
+  if(!confirm(withExamples?"Réinitialiser avec les données d'exemple ? Les données actuelles de la démo seront perdues."
+                           :"Vider la démo et repartir de 9 appartements vierges ?")) return;
+  const d=demoSeed(withExamples);
+  Object.assign(state,{settings:d.settings,apartments:d.apartments,payments:d.payments,
+    exceptionals:d.exceptionals,expenses:d.expenses,announcements:d.announcements,
+    lastReceipt:null,annPreview:null,etatMonth:null});
+  saveDemo(); render(); toast(withExamples?"↺ Exemples réinitialisés":"✅ Démo vidée");
+}
+function formData(form){ return Object.fromEntries(new FormData(form).entries()); }
+function previewAnnouncement(form){
+  const f=formData(form);
+  if(!f.body || !f.body.trim()){ toast("Écrivez d'abord le texte de l'annonce"); return; }
+  state.annPreview={title:(f.title||"").trim(),type:f.type,body:f.body.trim(),date:f.date};
+  render();
+}
+
+function bindView(){
+  document.querySelectorAll("form[data-form]").forEach(form=>{
+    form.addEventListener("submit",async ev=>{
+      ev.preventDefault();
+      const kind=form.getAttribute("data-form"), id=form.getAttribute("data-id");
+      const f=formData(form);
+      try{
+        if(kind==="apt-add"){
+          await dbInsert("apartments",{id:uid(),number:f.number.trim(),name:f.name.trim(),phone:(f.phone||"").trim()});
+          toast("✅ Appartement ajouté");
+        }else if(kind==="apt-edit"){
+          await dbUpdate("apartments",id,{number:f.number.trim(),name:f.name.trim(),phone:(f.phone||"").trim()});
+          state.editingApt=null; toast("✅ Appartement modifié");
+        }else if(kind==="payment"){
+          const row={apartment_id:f.apartment_id,kind:"monthly",exceptional_id:null,
+            amount:Number(f.amount),date:f.date,method:f.method,note:(f.note||"").trim()};
+          if(id){ await dbUpdate("payments",id,row); state.editingPayment=null; state.lastReceipt=id; toast("✅ Paiement modifié"); }
+          else{ const r=await dbInsert("payments",{id:uid(),...row}); state.lastReceipt=r.id; toast("✅ Paiement enregistré — reçu prêt"); }
+          window.scrollTo(0,0);
+        }else if(kind==="exc-payment"){
+          const r=await dbInsert("payments",{id:uid(),apartment_id:f.apartment_id,kind:"exceptional",
+            exceptional_id:id,amount:Number(f.amount),date:f.date,method:f.method,note:""});
+          state.view="payments"; state.lastReceipt=r.id; toast("✅ Paiement exceptionnel enregistré — reçu prêt");
+          window.scrollTo(0,0);
+        }else if(kind==="exceptional"){
+          const row={title:f.title.trim(),amount_per_apartment:Number(f.amount_per_apartment),date:f.date,note:""};
+          if(id){ await dbUpdate("exceptionals",id,row); state.editingExc=null; toast("✅ Appel modifié"); }
+          else{ await dbInsert("exceptionals",{id:uid(),...row}); toast("✅ Appel exceptionnel créé"); }
+        }else if(kind==="expense"){
+          const row={label:f.label.trim(),category:(f.category||"").trim(),amount:Number(f.amount),
+            date:f.date,note:(f.note||"").trim()};
+          const file=form.querySelector('input[name="photo"]').files[0];
+          let expId=id;
+          if(id){ await dbUpdate("expenses",id,row); state.editingExpense=null; }
+          else{ const r=await dbInsert("expenses",{id:uid(),...row,photo_path:null,photo_data:null}); expId=r.id; }
+          if(file) await attachPhoto(expId,file);
+          toast("✅ Dépense enregistrée");
+        }else if(kind==="announcement"){
+          const ann={title:(f.title||"").trim(),type:f.type,body:f.body.trim(),date:f.date};
+          state.annPreview=ann;
+          await dbInsert("announcements",{id:uid(),...ann}); toast("✅ Annonce enregistrée");
+        }else if(kind==="settings"){
+          state.settings={building_name:f.building_name.trim(),monthly_fee:Number(f.monthly_fee),
+            start_month:f.start_month,opening_balance:Number(f.opening_balance)};
+          await dbSaveSettings(); toast("✅ Réglages enregistrés");
+        }
+        render();
+      }catch(e){ console.error(e); toast("Erreur : "+(e.message||e)); }
+    });
+  });
+}
+/* Photo de facture : démo = dataURL compressée ; Supabase = bucket privé */
+async function attachPhoto(expenseId,file){
+  if(DEMO_MODE){
+    const dataUrl=await compressImage(file);
+    const e=state.expenses.find(x=>x.id===expenseId); if(e) e.photo_data=dataUrl;
+    saveDemo(); return;
+  }
+  const ext=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"")||"jpg";
+  const path=expenseId+"/"+Date.now()+"."+ext;
+  const {error}=await sb.storage.from(PHOTO_BUCKET).upload(path,file,{upsert:true});
+  if(error) throw error;
+  await dbUpdate("expenses",expenseId,{photo_path:path});
+  await refreshPhotoUrls();
+}
+function compressImage(file){
+  return new Promise((resolve,reject)=>{
+    const img=new Image(); const url=URL.createObjectURL(file);
+    img.onload=()=>{ const max=1100, sc=Math.min(1,max/Math.max(img.width,img.height));
+      const c=document.createElement("canvas");
+      c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); resolve(c.toDataURL("image/jpeg",0.72)); };
+    img.onerror=reject; img.src=url;
+  });
+}
+
+/* --- Export --- */
+function downloadBlob(blob,name){ const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+function exportRows(){
+  const cm=currentMonth();
+  return {
+    "Appartements": sortedApts().map(a=>{const st=apartmentMonthlyStatus(a.id,state.payments,state.settings,cm);
+      return {"N°":a.number,"Nom":a.name,"Téléphone":a.phone||"","Payé jusqu'à":st.paidThrough?monthLabel(st.paidThrough):"",
+        "Retard (DH)":st.arrears,"Avance (DH)":st.advance,"Total payé mensuel (DH)":st.totalPaid};}),
+    "Paiements": state.payments.slice().sort((a,b)=>String(a.date)<String(b.date)?-1:1).map(p=>{
+      const a=aptById(p.apartment_id)||{};
+      const ex=p.kind==="exceptional"?state.exceptionals.find(e=>e.id===p.exceptional_id):null;
+      return {"Date":p.date,"N° appartement":a.number||"","Nom":a.name||"",
+        "Type":p.kind==="exceptional"?"Exceptionnel":"Mensuel","Motif exceptionnel":ex?ex.title:"",
+        "Montant (DH)":Number(p.amount),"Mode":METHOD_LABELS[p.method]||p.method,"Note":p.note||""};}),
+    "Exceptionnel": state.exceptionals.flatMap(ex=>sortedApts().map(a=>{
+      const st=exceptionalStatus(ex,a.id,state.payments);
+      return {"Appel":ex.title,"Date":ex.date,"Montant/appartement (DH)":Number(ex.amount_per_apartment),
+        "N° appartement":a.number,"Nom":a.name,"Payé (DH)":st.paid,"Restant (DH)":st.remaining};})),
+    "Dépenses": state.expenses.slice().sort((a,b)=>String(a.date)<String(b.date)?-1:1).map(e=>(
+      {"Date":e.date,"Libellé":e.label,"Catégorie":e.category||"","Montant (DH)":Number(e.amount),"Note":e.note||""})),
+    "Annonces": state.announcements.map(a=>({"Date":a.date,"Type":ANNOUNCE_TYPES[a.type]||a.type,
+      "Titre":a.title||"","Texte":a.body})),
+    "Réglages": [{"Immeuble":state.settings.building_name,"Cotisation mensuelle (DH)":state.settings.monthly_fee,
+      "Mois de départ":state.settings.start_month,"Solde de départ (DH)":state.settings.opening_balance,
+      "Solde de caisse actuel (DH)":cashBalance(state.settings,state.payments,state.expenses)}]
+  };
+}
+function exportExcel(){
+  if(typeof XLSX==="undefined"){ toast("Librairie Excel non chargée — utilisez le CSV"); return; }
+  const wb=XLSX.utils.book_new();
+  for(const [name,rows] of Object.entries(exportRows()))
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{}]),name.slice(0,31));
+  XLSX.writeFile(wb,"syndic-"+todayISO()+".xlsx");
+  toast("📗 Fichier Excel téléchargé");
+}
+function exportCSV(){
+  const rows=exportRows()["Paiements"];
+  const head=Object.keys(rows[0]||{"Date":""});
+  const cell=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const csv="﻿"+[head.join(";")].concat(rows.map(r=>head.map(h=>cell(r[h])).join(";"))).join("\r\n");
+  downloadBlob(new Blob([csv],{type:"text/csv;charset=utf-8"}),"syndic-paiements-"+todayISO()+".csv");
+  toast("📄 Fichier CSV téléchargé");
+}
+
+/* --- Connexion (mode Supabase) --- */
+function loginHTML(){
+  return `<div class="login-wrap"><div class="card">
+    <div style="text-align:center;font-size:44px">🏢</div>
+    <h2 style="text-align:center">Syndic Immeuble</h2>
+    <p class="hint" style="text-align:center">Connectez-vous avec votre compte syndic.</p>
+    <form id="login-form">
+      <label class="f"><span>Email</span><input name="email" type="email" required value="${esc(OWNER_EMAIL)}"></label>
+      <label class="f"><span>Mot de passe</span><input name="password" type="password" required autocomplete="current-password"></label>
+      <button class="btn" style="width:100%;justify-content:center">Se connecter</button>
+      <button type="button" class="link-btn" id="forgot-password">Mot de passe oublié ?</button>
+      <p class="hint" id="login-info" style="color:var(--ok);margin-top:12px"></p>
+      <p class="hint" id="login-error" style="color:var(--danger);margin-top:12px">${esc(state.loginError)}</p>
+    </form></div></div>`;
+}
+function bindLogin(){
+  document.getElementById("forgot-password").addEventListener("click",async ()=>{
+    const email=document.querySelector('#login-form input[name="email"]').value.trim();
+    const err=document.getElementById("login-error"), info=document.getElementById("login-info");
+    err.textContent=""; info.textContent="";
+    if(!email){ err.textContent="Entrez d'abord votre email ci-dessus."; return; }
+    const btn=document.getElementById("forgot-password");
+    btn.disabled=true; btn.textContent="Envoi en cours…";
+    const {error}=await sb.auth.resetPasswordForEmail(email,
+      {redirectTo: window.location.origin+window.location.pathname});
+    btn.disabled=false; btn.textContent="Mot de passe oublié ?";
+    if(error){ err.textContent="Envoi impossible : "+error.message; return; }
+    info.textContent="📧 Email envoyé à "+email+". Ouvrez le lien reçu pour définir un nouveau mot de passe (pensez à vérifier les spams).";
+  });
+  document.getElementById("login-form").addEventListener("submit",async ev=>{
+    ev.preventDefault();
+    const f=formData(ev.target);
+    const {data:d,error}=await sb.auth.signInWithPassword({email:f.email.trim(),password:f.password});
+    if(error){ document.getElementById("login-error").textContent="Connexion impossible : "+error.message; return; }
+    state.user=d.user; state.loading=true; render();
+    try{ await sbLoadAll(); }catch(e){ toast("Erreur de chargement : "+e.message); }
+    state.loading=false; render();
+  });
+}
+async function logout(){ await sb.auth.signOut(); state.user=null; render(); }
+
+/* --- Définition du mot de passe (invitation / récupération Supabase) --- */
+function passwordSetupHTML(){
+  return `<div class="login-wrap"><div class="card">
+    <div style="text-align:center;font-size:44px">🔑</div>
+    <h2 style="text-align:center">Définir votre mot de passe</h2>
+    <p class="hint" style="text-align:center">Bienvenue ! Choisissez le mot de passe de votre compte syndic (8 caractères minimum). Vous l'utiliserez pour vous connecter.</p>
+    <form id="password-form">
+      <label class="f"><span>Nouveau mot de passe</span><input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label class="f"><span>Confirmer le mot de passe</span><input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>
+      <button class="btn" style="width:100%;justify-content:center">Enregistrer et entrer</button>
+      <p class="hint" id="password-error" style="color:var(--danger);margin-top:12px"></p>
+      <button type="button" class="link-btn" id="password-back">Retour à la connexion</button>
+    </form></div></div>`;
+}
+function cleanAuthHash(){
+  history.replaceState(null,"",window.location.pathname+window.location.search);
+}
+function bindPasswordSetup(){
+  document.getElementById("password-back").addEventListener("click",()=>{
+    state.passwordSetup=false; cleanAuthHash(); render();
+  });
+  document.getElementById("password-form").addEventListener("submit",async ev=>{
+    ev.preventDefault();
+    const f=formData(ev.target);
+    const err=document.getElementById("password-error");
+    if(f.password.length<8){ err.textContent="Le mot de passe doit faire au moins 8 caractères."; return; }
+    if(f.password!==f.confirm){ err.textContent="Les deux mots de passe ne sont pas identiques."; return; }
+    const btn=ev.target.querySelector("button.btn");
+    btn.disabled=true; btn.textContent="Enregistrement…";
+    const {data:d,error}=await sb.auth.updateUser({password:f.password});
+    if(error){
+      btn.disabled=false; btn.textContent="Enregistrer et entrer";
+      err.textContent="Impossible d'enregistrer : "+error.message+
+        " Si le lien a expiré, retournez à la connexion et utilisez « Mot de passe oublié ? » pour recevoir un nouveau lien.";
+      return;
+    }
+    if(d && d.user) state.user=d.user;
+    state.passwordSetup=false; state.loginError="";
+    cleanAuthHash();
+    state.loading=true; render();
+    try{ await sbLoadAll(); }catch(e){ toast("Erreur de chargement : "+e.message); }
+    state.loading=false; render();
+    toast("✅ Mot de passe enregistré, bienvenue !");
+  });
+}
+
+/* --- Démarrage --- */
+(async function init(){
+  if(DEMO_MODE){ loadDemo(); state.loading=false; render(); return; }
+  // Retour d'un lien d'invitation ou de récupération : le type est dans le hash,
+  // à lire AVANT createClient (qui consomme le hash pour créer la session).
+  const hashParams=new URLSearchParams(window.location.hash.replace(/^#\/?/,""));
+  const authType=hashParams.get("type");
+  if(authType==="invite"||authType==="recovery") state.passwordSetup=true;
+  if(hashParams.get("error_description"))
+    state.loginError="Ce lien n'est plus valable ("+hashParams.get("error_description")+
+      "). Utilisez « Mot de passe oublié ? » pour recevoir un nouveau lien.";
+  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+  sb.auth.onAuthStateChange((event,session)=>{
+    if(event==="PASSWORD_RECOVERY"){
+      state.passwordSetup=true;
+      if(session) state.user=session.user;
+      state.loading=false; render();
+    }
+  });
+  const {data:d}=await sb.auth.getSession();
+  state.user=d.session?d.session.user:null;
+  if(state.user && !state.passwordSetup){ try{ await sbLoadAll(); }catch(e){ toast("Erreur de chargement : "+e.message); } }
+  state.loading=false; render();
+})();
+</script>
+</body>
+</html>
