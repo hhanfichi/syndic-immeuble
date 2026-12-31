@@ -90,6 +90,14 @@
   .apt .name{font-weight:800;font-size:16px}
   .apt .meta{color:var(--muted);font-size:13px;margin-top:2px}
   .apt .status{margin-top:10px;font-size:14px;line-height:1.5}
+  .apt.clickable{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+  .apt.clickable:hover,.apt.clickable:focus-visible{border-color:var(--accent2);box-shadow:var(--shadow);outline:none}
+  .stat{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fbfcfe}
+  .stat .label{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+  .stat .value{font-size:21px;font-weight:800;margin-top:4px;line-height:1.15}
+  .stat .sub{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.45}
+  .hist-total{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    border-top:2px solid var(--line);padding-top:12px;margin-top:4px;font-size:15.5px}
   .preview{white-space:pre-wrap;background:#e9f6ec;border:1px solid #c6e4cf;border-radius:14px;
     padding:16px;font-size:15px;line-height:1.55;font-family:inherit}
   .login-wrap{max-width:420px;margin:8vh auto;padding:0 14px}
@@ -332,6 +340,8 @@ let state = {
   photoUrls: {},            // expense_id -> url signée (Supabase)
   etatMonth: null,          // mois choisi pour l'état WhatsApp
   editingApt: null, editingPayment: null, editingExpense: null, editingExc: null,
+  detailApt: null,          // apartment_id dont on montre la fiche historique
+  payPrefillApt: null,      // appartement pré-sélectionné dans le formulaire de paiement
   lastReceipt: null,        // payment_id dont on montre le reçu
   annPreview: null
 };
@@ -497,7 +507,12 @@ function render(){
   </main>`;
   bindView();
 }
-function go(v){ state.view=v; state.editingApt=state.editingPayment=state.editingExpense=state.editingExc=null; render(); window.scrollTo(0,0); }
+function go(v){ state.view=v; state.detailApt=null;
+  state.editingApt=state.editingPayment=state.editingExpense=state.editingExc=null; render(); window.scrollTo(0,0); }
+function openApartment(id){ state.view="apartments"; state.detailApt=id; state.editingApt=null; render(); window.scrollTo(0,0); }
+function closeApartment(){ state.detailApt=null; render(); window.scrollTo(0,0); }
+function editApartment(id){ state.detailApt=null; state.editingApt=id; render(); }
+function payForApartment(id){ state.payPrefillApt=id; state.editingPayment=null; state.lastReceipt=null; go("payments"); }
 function viewHTML(cm){
   switch(state.view){
     case "apartments": return apartmentsHTML(cm);
@@ -579,10 +594,13 @@ function dashboardHTML(cm){
 
 function apartmentsHTML(cm){
   const ed=state.editingApt;
+  const detail=state.detailApt?aptById(state.detailApt):null;
+  if(detail) return apartmentDetailHTML(detail,cm);
   return `
   <div class="card"><h2>🚪 Appartements (${state.apartments.length})</h2>
     <p class="hint">Le statut est calculé automatiquement depuis ${monthLabel(state.settings.start_month)} :
-    un paiement de 600 DH couvre 6 mois d'un coup. Le numéro WhatsApp sert aux reçus et rappels.</p>
+    un paiement de 600 DH couvre 6 mois d'un coup. Le numéro WhatsApp sert aux reçus et rappels.
+    <b>Cliquez sur un appartement pour voir directement son historique.</b></p>
     <div class="apt-cards">
     ${sortedApts().map(a=>{
       const st=apartmentMonthlyStatus(a.id,state.payments,state.settings,cm);
@@ -592,11 +610,14 @@ function apartmentsHTML(cm){
         <label class="f"><span>Téléphone WhatsApp</span><input name="phone" value="${esc(a.phone||"")}" placeholder="06 XX XX XX XX"></label>
         <div class="row-actions"><button class="btn small">💾 Enregistrer</button>
         <button type="button" class="btn small secondary" onclick="state.editingApt=null;render()">Annuler</button></div></form></div>`;
-      return `<div class="apt">
+      return `<div class="apt clickable" role="button" tabindex="0" title="Voir l'historique de cet appartement"
+          onclick="openApartment('${a.id}')"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openApartment('${a.id}')}">
         <div class="top"><div><div class="name">n°${esc(a.number)} — ${esc(a.name)}</div>
           <div class="meta">${a.phone?esc(a.phone):"pas de numéro WhatsApp"}</div></div>${statusBadge(st,cm)}</div>
         <div class="status">${statusText(st)}</div>
-        <div class="row-actions">
+        <div class="row-actions" onclick="event.stopPropagation()">
+          <button class="btn small" onclick="openApartment('${a.id}')">🕘 Historique</button>
           ${st.arrears>0?waButtons(a.phone,buildReminderMessage(data(),a,cm),true):""}
           <button class="btn small secondary" onclick="state.editingApt='${a.id}';render()">✏️ Modifier</button>
         </div></div>`;
@@ -608,6 +629,74 @@ function apartmentsHTML(cm){
       <label class="f"><span>Nom</span><input name="name" required placeholder="Nom du propriétaire"></label>
       <label class="f"><span>Téléphone WhatsApp</span><input name="phone" placeholder="06 XX XX XX XX"></label>
     </div><button class="btn">Ajouter</button></form>
+  </div>`;
+}
+/* Fiche détail d'un appartement : résumé + historique complet de ses paiements.
+   Ouverte en cliquant sur sa carte dans la vue Appartements. */
+function apartmentDetailHTML(a,cm){
+  const st=apartmentMonthlyStatus(a.id,state.payments,state.settings,cm);
+  const list=state.payments.filter(p=>p.apartment_id===a.id)
+    .slice().sort((x,y)=>String(y.date)<String(x.date)?-1:
+      (String(y.date)>String(x.date)?1:String(y.created_at||"")<String(x.created_at||"")?-1:1));
+  const totalMonthly=list.filter(p=>p.kind==="monthly").reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const totalExc=list.filter(p=>p.kind==="exceptional").reduce((s,p)=>s+(Number(p.amount)||0),0);
+  const total=totalMonthly+totalExc;
+  const excRows=state.exceptionals.slice()
+    .sort((x,y)=>String(y.date)<String(x.date)?-1:1)
+    .map(ex=>({ex,st:exceptionalStatus(ex,a.id,state.payments)}));
+  const excRemaining=excRows.reduce((s,x)=>s+x.st.remaining,0);
+  return `
+  <div class="row-actions" style="margin-bottom:14px">
+    <button class="btn secondary" onclick="closeApartment()">← Retour aux appartements</button>
+  </div>
+  <div class="card">
+    <div class="top" style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
+      <div><h2 style="margin-bottom:2px">🕘 Historique — n°${esc(a.number)} — ${esc(a.name)}</h2>
+      <p class="hint" style="margin:0">${a.phone?esc(a.phone):"pas de numéro WhatsApp"}</p></div>
+      ${statusBadge(st,cm)}
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="stat"><div class="label">Statut cotisation</div>
+        <div class="value">${st.arrears>0?("Retard "+fmtDH(st.arrears)):(st.advance>0?("Avance "+fmtDH(st.advance)):"À jour")}</div>
+        <div class="sub">${statusText(st)}</div></div>
+      <div class="stat"><div class="label">Total payé — mensuel</div>
+        <div class="value">${fmtDH(totalMonthly)}</div>
+        <div class="sub">cotisations mensuelles depuis ${monthLabel(state.settings.start_month)}</div></div>
+      <div class="stat"><div class="label">Total payé — exceptionnel</div>
+        <div class="value">${fmtDH(totalExc)}</div>
+        <div class="sub">${excRows.length===0?"aucun appel exceptionnel":
+          (excRemaining>0?("restant sur les appels : "+fmtDH(excRemaining)):"tous les appels sont payés ✅")}</div></div>
+      <div class="stat"><div class="label">Total général payé</div>
+        <div class="value">${fmtDH(total)}</div>
+        <div class="sub">${list.length} paiement(s) enregistré(s)</div></div>
+    </div>
+    <div class="row-actions" style="margin-top:16px">
+      <button class="btn" onclick="payForApartment('${a.id}')">➕ Enregistrer un paiement</button>
+      ${st.arrears>0?waButtons(a.phone,buildReminderMessage(data(),a,cm)):""}
+      <button class="btn secondary" onclick="editApartment('${a.id}')">✏️ Modifier nom / téléphone</button>
+    </div>
+  </div>
+  ${excRows.length?`<div class="card"><h2>📌 Cotisations exceptionnelles</h2>
+    <div style="overflow-x:auto"><table><tr><th>Appel</th><th class="num">Dû</th><th class="num">Payé</th><th class="num">Restant</th><th>Statut</th></tr>
+    ${excRows.map(({ex,st:x})=>`<tr><td>${esc(ex.title)}<br>
+      <span style="color:var(--muted);font-size:12.5px">appel du ${fmtDate(ex.date)}</span></td>
+      <td class="num">${fmtDH(x.due)}</td><td class="num">${fmtDH(x.paid)}</td><td class="num">${fmtDH(x.remaining)}</td>
+      <td>${x.done?'<span class="badge ok">Payé ✅</span>':(x.paid>0?'<span class="badge part">Partiel</span>':'<span class="badge late">Non payé</span>')}</td></tr>`).join("")}
+    </table></div></div>`:""}
+  <div class="card"><h2>Historique des paiements (${list.length})</h2>
+    ${list.length===0?'<div class="empty">Aucun paiement enregistré pour cet appartement.</div>':
+    `<div style="overflow-x:auto"><table><tr><th>Date</th><th>Type</th><th class="hide-m">Mode</th><th class="num">Montant</th></tr>
+    ${list.map(p=>{
+      const ex=p.kind==="exceptional"?state.exceptionals.find(e=>e.id===p.exceptional_id):null;
+      return `<tr><td>${fmtDate(p.date)}</td>
+      <td>${p.kind==="exceptional"
+          ?`<span class="badge part">exceptionnel</span> ${esc(ex?ex.title:"(appel supprimé)")}`
+          :'<span class="badge grey">cotisation mensuelle</span>'}
+        ${p.note?`<br><span style="color:var(--muted);font-size:12.5px">${esc(p.note)}</span>`:""}</td>
+      <td class="hide-m">${METHOD_LABELS[p.method]||esc(p.method||"")}</td>
+      <td class="num"><b>${fmtDH(p.amount)}</b></td></tr>`;}).join("")}
+    </table></div>
+    <div class="hist-total"><span>Total (${list.length} paiement${list.length>1?"s":""})</span><b>${fmtDH(total)}</b></div>`}
   </div>`;
 }
 function aptOptions(sel){
@@ -631,7 +720,7 @@ function paymentsHTML(){
     <p class="hint">Montant libre : 100 DH = 1 mois, 600 DH = 6 mois d'avance, un montant partiel est accepté aussi.
     Pour une cotisation exceptionnelle, utilisez l'onglet « Exceptionnel ».</p>
     <form data-form="payment" data-id="${ed?ed.id:""}"><div class="grid">
-      <label class="f"><span>Appartement</span><select name="apartment_id">${aptOptions(ed?ed.apartment_id:null)}</select></label>
+      <label class="f"><span>Appartement</span><select name="apartment_id">${aptOptions(ed?ed.apartment_id:state.payPrefillApt)}</select></label>
       <label class="f"><span>Montant (DH)</span><input name="amount" type="number" min="0" step="0.01" required value="${ed?ed.amount:state.settings.monthly_fee}"></label>
       <label class="f"><span>Date du paiement</span><input name="date" type="date" required value="${ed?ed.date:todayISO()}"></label>
       <label class="f"><span>Mode de paiement</span><select name="method">${methodOptions(ed?ed.method:"especes")}</select></label>
@@ -841,7 +930,7 @@ function resetDemo(withExamples){
   const d=demoSeed(withExamples);
   Object.assign(state,{settings:d.settings,apartments:d.apartments,payments:d.payments,
     exceptionals:d.exceptionals,expenses:d.expenses,announcements:d.announcements,
-    lastReceipt:null,annPreview:null,etatMonth:null});
+    lastReceipt:null,annPreview:null,etatMonth:null,detailApt:null,payPrefillApt:null});
   saveDemo(); render(); toast(withExamples?"↺ Exemples réinitialisés":"✅ Démo vidée");
 }
 function formData(form){ return Object.fromEntries(new FormData(form).entries()); }
@@ -869,7 +958,7 @@ function bindView(){
           const row={apartment_id:f.apartment_id,kind:"monthly",exceptional_id:null,
             amount:Number(f.amount),date:f.date,method:f.method,note:(f.note||"").trim()};
           if(id){ await dbUpdate("payments",id,row); state.editingPayment=null; state.lastReceipt=id; toast("✅ Paiement modifié"); }
-          else{ const r=await dbInsert("payments",{id:uid(),...row}); state.lastReceipt=r.id; toast("✅ Paiement enregistré — reçu prêt"); }
+          else{ const r=await dbInsert("payments",{id:uid(),...row}); state.lastReceipt=r.id; state.payPrefillApt=null; toast("✅ Paiement enregistré — reçu prêt"); }
           window.scrollTo(0,0);
         }else if(kind==="exc-payment"){
           const r=await dbInsert("payments",{id:uid(),apartment_id:f.apartment_id,kind:"exceptional",
