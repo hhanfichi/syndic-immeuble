@@ -128,6 +128,19 @@
   .empty{color:var(--muted);text-align:center;padding:26px 10px;font-size:14.5px}
   .progress{height:9px;background:#e8eef5;border-radius:999px;overflow:hidden;margin-top:8px}
   .progress>div{height:100%;background:linear-gradient(90deg,#14532d,#25a35c);border-radius:999px}
+  .charts-grid{display:grid;grid-template-columns:1fr;gap:16px}
+  .chart-card{border:1px solid var(--line);border-radius:14px;padding:16px;background:#fbfcfe;min-width:0}
+  .chart-card h3{margin:0 0 4px;font-size:15.5px}
+  .chart-card .hint{margin-bottom:8px}
+  .chart-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin:4px 0 8px}
+  .chart-legend .dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .chart-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .chart-scroll svg{display:block;width:100%;height:auto}
+  .chart-scroll text{font-family:inherit}
+  @media(min-width:900px){
+    .charts-grid{grid-template-columns:1fr 1fr}
+    .chart-card.wide{grid-column:1/-1}
+  }
   @media(max-width:760px){
     .kpis{grid-template-columns:1fr 1fr}
     .kpi .value{font-size:22px}
@@ -262,6 +275,32 @@ function periodRecap(from, to, data){
            receivedTotal: receivedMonthly+receivedExceptional,
            periodExpenses, expensesTotal, balanceEnd, latecomers, lateTotal };
 }
+
+/* Série mensuelle pour les graphiques du tableau de bord, de "from" à "to" inclus.
+   Recettes/dépenses = datées dans le mois ; solde et retard arrêtés à la fin du mois.
+   Même définitions que periodRecap/monthRecap, donc cohérent avec les KPI. */
+function monthlySeries(from, to, data){
+  const out=[];
+  if(monthIndex(from)>monthIndex(to)) return out;
+  for(let i=monthIndex(from);i<=monthIndex(to);i++){
+    const month=monthFromIndex(i);
+    const r=monthRecap(month, data);
+    const arrearsEnd=r.latecomers.reduce((s,x)=>s+x.arrears,0);
+    out.push({ month,
+      expected:r.expected,
+      receivedMonthly:r.receivedMonthly,
+      receivedExceptional:r.receivedExceptional,
+      receivedTotal:r.receivedTotal,
+      expenses:r.expensesTotal,
+      balanceEnd:r.balanceEnd,
+      arrearsEnd, lateCount:r.latecomers.length,
+      recoveryRate:r.expected>0 ? Math.round(r.receivedMonthly/r.expected*100) : null });
+  }
+  return out;
+}
+
+const MONTHS_SHORT_FR = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+function monthShortLabel(ym){ if(!ym) return "—"; const [y,m]=ym.split("-").map(Number); return MONTHS_SHORT_FR[m-1]+" "+y; }
 
 /* Numéro marocain -> format international wa.me (2126XXXXXXXX) */
 function normalizePhoneMA(phone){
@@ -756,6 +795,154 @@ function dashPeriodHTML(cm,sel){
   </div>`;
 }
 
+/* --- Graphiques du tableau de bord (SVG maison, aucun CDN) --- */
+function chartNiceMax(v){
+  if(!(v>0)) return 100;
+  const pow=Math.pow(10,Math.floor(Math.log10(v)));
+  const n=v/pow;
+  const nice=n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10;
+  return nice*pow;
+}
+function chartNum(n){ return Math.round(Number(n)||0).toLocaleString("fr-FR"); }
+/* Géométrie commune : marges pour l'axe Y (gauche), les valeurs (haut) et les mois (bas). */
+function chartGeom(n,extraBottom){
+  const W=Math.max(720,n*92), H=300+(extraBottom||0);
+  const m={l:58,r:16,t:26,b:44+(extraBottom||0)};
+  return { W,H,m, pw:W-m.l-m.r, ph:H-m.t-m.b,
+           x:i=> m.l + (n===1 ? (W-m.l-m.r)/2 : (i+0.5)*(W-m.l-m.r)/n),
+           band:(W-m.l-m.r)/Math.max(1,n) };
+}
+function chartGrid(g,ymin,ymax){
+  let s="";
+  for(let k=0;k<=4;k++){
+    const v=ymin+(ymax-ymin)*k/4;
+    const y=g.m.t+g.ph-(v-ymin)/(ymax-ymin)*g.ph;
+    s+=`<line x1="${g.m.l}" y1="${y.toFixed(1)}" x2="${g.W-g.m.r}" y2="${y.toFixed(1)}" stroke="${v===0?"#b9c6d8":"#e6edf5"}" stroke-width="1"/>`
+      +`<text x="${g.m.l-7}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="#5b6b84">${chartNum(v)}</text>`;
+  }
+  return s;
+}
+function chartMonthLabels(g,series,subLabels){
+  const n=series.length;
+  const step=n>14?Math.ceil(n/12):1;
+  let s="";
+  series.forEach((d,i)=>{
+    if(i%step!==0 && i!==n-1) return;
+    const x=g.x(i).toFixed(1), y=g.H-g.m.b+20;
+    s+=`<text x="${x}" y="${y}" text-anchor="middle" font-size="12" fill="#5b6b84">${monthShortLabel(d.month)}</text>`;
+    if(subLabels && subLabels[i])
+      s+=`<text x="${x}" y="${y+16}" text-anchor="middle" font-size="11" fill="#8a99b3">${subLabels[i]}</text>`;
+  });
+  return s;
+}
+function chartValueLabel(x,y,text,color){
+  return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="${color}">${text}</text>`;
+}
+/* Graphique 1 : barres groupées recettes (mensuel + exceptionnel empilés) et dépenses. */
+function chartRecettesDepenses(series){
+  const n=series.length, g=chartGeom(n,0);
+  const ymax=chartNiceMax(Math.max(0,...series.map(d=>Math.max(d.receivedTotal,d.expenses))));
+  const y=v=>g.m.t+g.ph-(v/ymax)*g.ph;
+  const bw=Math.min(34,g.band*0.30);
+  let s=chartGrid(g,0,ymax);
+  series.forEach((d,i)=>{
+    const cx=g.x(i), xr=cx-bw-2, xd=cx+2;
+    const tipR=`${cap(monthLabel(d.month))} — Recettes : ${fmtDH(d.receivedTotal)}`
+      +(d.receivedExceptional>0?` (cotisations ${fmtDH(d.receivedMonthly)} + exceptionnel ${fmtDH(d.receivedExceptional)})`:"");
+    const tipD=`${cap(monthLabel(d.month))} — Dépenses : ${fmtDH(d.expenses)}`;
+    if(d.receivedMonthly>0)
+      s+=`<rect x="${xr.toFixed(1)}" y="${y(d.receivedMonthly).toFixed(1)}" width="${bw.toFixed(1)}" height="${(g.m.t+g.ph-y(d.receivedMonthly)).toFixed(1)}" rx="3" fill="#1b7a43"><title>${esc(tipR)}</title></rect>`;
+    if(d.receivedExceptional>0)
+      s+=`<rect x="${xr.toFixed(1)}" y="${y(d.receivedTotal).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(d.receivedMonthly)-y(d.receivedTotal)).toFixed(1)}" rx="3" fill="#7fc79b"><title>${esc(tipR)}</title></rect>`;
+    if(d.receivedTotal===0)
+      s+=`<rect x="${xr.toFixed(1)}" y="${(g.m.t+g.ph-2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" fill="#c9d6c9"><title>${esc(tipR)}</title></rect>`;
+    if(d.expenses>0)
+      s+=`<rect x="${xd.toFixed(1)}" y="${y(d.expenses).toFixed(1)}" width="${bw.toFixed(1)}" height="${(g.m.t+g.ph-y(d.expenses)).toFixed(1)}" rx="3" fill="#d97706"><title>${esc(tipD)}</title></rect>`;
+    else
+      s+=`<rect x="${xd.toFixed(1)}" y="${(g.m.t+g.ph-2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" fill="#e8dcc8"><title>${esc(tipD)}</title></rect>`;
+    if(n<=10){
+      s+=chartValueLabel(xr+bw/2,y(d.receivedTotal)-6,chartNum(d.receivedTotal),"#14532d");
+      s+=chartValueLabel(xd+bw/2,y(d.expenses)-6,chartNum(d.expenses),"#b45309");
+    }
+  });
+  s+=chartMonthLabels(g,series,null);
+  return `<svg viewBox="0 0 ${g.W} ${g.H}" style="min-width:${Math.min(g.W,Math.max(340,n*76))}px" role="img" aria-label="Graphique des recettes et dépenses par mois">${s}</svg>`;
+}
+/* Graphique 2 : courbe du solde de caisse en fin de mois (peut être négatif). */
+function chartSolde(series){
+  const n=series.length, g=chartGeom(n,0);
+  const vals=series.map(d=>d.balanceEnd);
+  let ymax=chartNiceMax(Math.max(0,...vals));
+  let ymin=Math.min(0,...vals);
+  ymin=ymin<0?-chartNiceMax(-ymin):0;
+  if(ymax===ymin) ymax=ymin+100;
+  const y=v=>g.m.t+g.ph-(v-ymin)/(ymax-ymin)*g.ph;
+  const pts=series.map((d,i)=>[g.x(i),y(d.balanceEnd)]);
+  let s=chartGrid(g,ymin,ymax);
+  if(n>1){
+    const line=pts.map(p=>p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");
+    s+=`<polygon points="${pts[0][0].toFixed(1)},${y(Math.max(ymin,0)).toFixed(1)} ${line} ${pts[n-1][0].toFixed(1)},${y(Math.max(ymin,0)).toFixed(1)}" fill="#1b7a43" opacity="0.12"/>`;
+    s+=`<polyline points="${line}" fill="none" stroke="#14532d" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  const step=n>10?Math.ceil(n/10):1;
+  series.forEach((d,i)=>{
+    const [x,yy]=pts[i];
+    s+=`<circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="4.5" fill="#fff" stroke="#14532d" stroke-width="2.5"><title>${esc(cap(monthLabel(d.month))+" — Solde de caisse en fin de mois : "+fmtDH(d.balanceEnd))}</title></circle>`;
+    if(i%step===0 || i===n-1)
+      s+=chartValueLabel(x,yy-11,chartNum(d.balanceEnd),"#14532d");
+  });
+  s+=chartMonthLabels(g,series,null);
+  return `<svg viewBox="0 0 ${g.W} ${g.H}" style="min-width:${Math.min(g.W,Math.max(340,n*76))}px" role="img" aria-label="Graphique du solde de caisse en fin de mois">${s}</svg>`;
+}
+/* Graphique 3 : barres du retard en fin de mois + taux de recouvrement du mois. */
+function chartRetard(series){
+  const n=series.length, g=chartGeom(n,18);
+  const ymax=chartNiceMax(Math.max(0,...series.map(d=>d.arrearsEnd)));
+  const y=v=>g.m.t+g.ph-(v/ymax)*g.ph;
+  const bw=Math.min(46,g.band*0.52);
+  let s=chartGrid(g,0,ymax);
+  series.forEach((d,i)=>{
+    const cx=g.x(i), x=cx-bw/2;
+    const tip=`${cap(monthLabel(d.month))} — Retard en fin de mois : ${fmtDH(d.arrearsEnd)}`
+      +(d.lateCount>0?` (${d.lateCount} appartement(s))`:"")
+      +(d.recoveryRate!==null?` · recouvrement du mois : ${d.recoveryRate}%`:"");
+    if(d.arrearsEnd>0)
+      s+=`<rect x="${x.toFixed(1)}" y="${y(d.arrearsEnd).toFixed(1)}" width="${bw.toFixed(1)}" height="${(g.m.t+g.ph-y(d.arrearsEnd)).toFixed(1)}" rx="3" fill="#c2410c"><title>${esc(tip)}</title></rect>`;
+    else
+      s+=`<rect x="${x.toFixed(1)}" y="${(g.m.t+g.ph-2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" fill="#e5cfc4"><title>${esc(tip)}</title></rect>`;
+    if(n<=10) s+=chartValueLabel(cx,y(d.arrearsEnd)-6,chartNum(d.arrearsEnd),"#b42318");
+  });
+  s+=chartMonthLabels(g,series,series.map(d=>d.recoveryRate!==null?d.recoveryRate+"% récupéré":""));
+  return `<svg viewBox="0 0 ${g.W} ${g.H}" style="min-width:${Math.min(g.W,Math.max(340,n*76))}px" role="img" aria-label="Graphique du retard en fin de mois">${s}</svg>`;
+}
+function chartsHTML(sel){
+  const start=state.settings.start_month;
+  /* Mode Période : les mois de la période. Mode Mois : du mois de départ au mois choisi,
+     pour qu'une courbe ait du sens même avec un seul mois sélectionné. */
+  const from=sel.mode==="period" ? sel.from : (monthIndex(start)<=monthIndex(sel.from)?start:sel.from);
+  const to=sel.to;
+  const series=monthlySeries(from,to,data());
+  const rangeLabel=from===to ? monthLabel(from)
+                             : ("de "+monthLabel(from)+" à "+monthLabel(to));
+  const legend=(items)=>`<div class="chart-legend">${items.map(([c,l])=>
+    `<span><span class="dot" style="background:${c}"></span>${l}</span>`).join("")}</div>`;
+  return `<div class="card"><h2>📊 Graphiques</h2>
+    <p class="hint">Plage affichée : <b>${esc(rangeLabel)}</b>${sel.mode==="month" && from!==to
+      ? " (du mois de départ au mois choisi)" : ""}. Valeurs en DH ; touchez ou survolez une barre ou un point pour le détail.</p>
+    <div class="charts-grid">
+      <div class="chart-card wide"><h3>Recettes et dépenses par mois</h3>
+        ${legend([["#1b7a43","Cotisations mensuelles"],["#7fc79b","Exceptionnel"],["#d97706","Dépenses"]])}
+        <div class="chart-scroll">${chartRecettesDepenses(series)}</div></div>
+      <div class="chart-card"><h3>Solde de caisse en fin de mois</h3>
+        <p class="hint">Solde de départ + paiements − dépenses, arrêté à la fin de chaque mois.</p>
+        <div class="chart-scroll">${chartSolde(series)}</div></div>
+      <div class="chart-card"><h3>Retard en fin de mois</h3>
+        <p class="hint">Arriérés de cotisations mensuelles à la fin de chaque mois ; sous le mois, le taux de recouvrement du mois.</p>
+        <div class="chart-scroll">${chartRetard(series)}</div></div>
+    </div>
+  </div>`;
+}
+
 function dashboardHTML(cm,sel,rec){
   const recent=state.payments
     .filter(p=>{ const m=monthOfDate(p.date); return m>=sel.from && m<=sel.to; })
@@ -763,6 +950,7 @@ function dashboardHTML(cm,sel,rec){
   const pct=rec.expected>0?Math.round(rec.receivedMonthly/rec.expected*100):0;
   const isCurrent = sel.mode==="month" && sel.from===cm;
   return `
+  ${chartsHTML(sel)}
   <div class="card"><h2>📅 ${cap(sel.title)}</h2>
     <p class="hint">Cotisations reçues ${sel.label} : <b>${fmtDH(rec.receivedMonthly)}</b> sur ${fmtDH(rec.expected)} attendus (${pct}%).</p>
     <div class="progress"><div style="width:${Math.min(100,pct)}%"></div></div>
